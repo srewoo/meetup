@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PromptBroker } from '../src/main/promptBroker';
-import { startServer } from '../src/main/server';
+import { boundPort, startServer } from '../src/main/server';
+import { writePort } from '../src/shared/portFile';
+import { createServer } from 'node:http';
 import { SessionStore } from '../src/main/sessionStore';
 
 const PORT = 47899;
@@ -42,7 +44,7 @@ function runHook(payload: unknown): Promise<string> {
 beforeAll(async () => {
   store = new SessionStore();
   broker = new PromptBroker(store, 5_000);
-  server = await startServer({ store, broker, token: TOKEN, port: PORT });
+  server = await startServer({ store, broker, token: TOKEN, ports: [PORT] });
   home = mkdtempSync(join(tmpdir(), 'meetup-test-'));
   writeFileSync(join(home, 'token'), TOKEN);
   hookJs = join(home, 'hook.js');
@@ -113,6 +115,30 @@ describe('hook.js end-to-end', () => {
     const code = await new Promise((r) => child.on('close', r));
     expect(code).toBe(0);
     expect(out).toBe('');
+  });
+
+  it('finds the app on a fallback port via the port file', async () => {
+    const base = 47910;
+    const squatter = createServer().listen(base, '127.0.0.1');
+    await new Promise((r) => squatter.once('listening', r));
+    const s2 = await startServer({ store, broker, token: TOKEN, ports: [base, base + 1, base + 2] });
+    try {
+      expect(boundPort(s2)).toBe(base + 1);
+      const home2 = mkdtempSync(join(tmpdir(), 'meetup-test-'));
+      writeFileSync(join(home2, 'token'), TOKEN);
+      writePort(base + 1, join(home2, 'port'));
+      const child = spawn(process.execPath, [hookJs], { env: { ...process.env, MEETUP_HOME: home2, MEETUP_PORT: String(base) } });
+      child.stdin.end(JSON.stringify({ session_id: 'fallback', hook_event_name: 'UserPromptSubmit', prompt: 'via fallback' }));
+      expect(await new Promise((r) => child.on('close', r))).toBe(0);
+      expect(store.views().find((s) => s.id === 'fallback')?.title).toBe('via fallback');
+    } finally {
+      s2.close();
+      squatter.close();
+    }
+  });
+
+  it('gives up with a clear error when every port is busy', async () => {
+    await expect(startServer({ store, broker, token: TOKEN, ports: [PORT] })).rejects.toThrow(/no free port/);
   });
 
   it('fails open on garbage stdin', async () => {

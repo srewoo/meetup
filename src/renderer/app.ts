@@ -19,7 +19,7 @@ const root = document.getElementById('root') as HTMLElement;
 
 type View = { readonly mode: 'list' } | { readonly mode: 'detail'; readonly id: string };
 
-let snap: Snapshot = { sessions: [], serverOk: true, hooks: 'connected', contract: [] };
+let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [] };
 let view: View = { mode: 'list' };
 let collapsed = false;
 let confirmQuit = false;
@@ -73,7 +73,7 @@ const actions: Actions = {
   toggleCollapsed: () => ((collapsed = !collapsed), render()),
   toggleMuted: () => ((muted = !muted), writeMuted(muted), render()),
   hide: () => api.hideWindow(),
-  connect: () => api.connectHooks(),
+  connect: (force) => api.connectHooks(force),
   clearContractWarning: () => api.clearContractWarning(),
   askQuit: () => {
     confirmQuit = true;

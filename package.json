@@ -1,7 +1,7 @@
 {
   "name": "meetup",
   "version": "0.1.0",
-  "description": "Floating macOS widget that shows every running Claude Code agent, its steps, and lets you approve permissions without switching windows.",
+  "description": "Floating widget (macOS and Windows) that shows every running Claude Code agent, its steps, and lets you approve permissions without switching windows.",
   "private": true,
   "main": "dist/main/main.js",
   "type": "commonjs",
@@ -14,7 +14,8 @@
     "test": "vitest run",
     "hooks:install": "npm run build && node dist/scripts/hooks-install.js install",
     "hooks:uninstall": "npm run build && node dist/scripts/hooks-install.js uninstall",
-    "dist": "npm run build && electron-builder --mac"
+    "dist:mac": "npm run build && electron-builder --mac -c.electronDist=node_modules/electron/dist",
+    "dist:win": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {
     "zod": "3.23.8"

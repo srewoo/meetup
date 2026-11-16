@@ -1,19 +1,34 @@
 import type { HooksState } from '../../shared/types';
 import { h } from '../dom';
+import { words } from '../platform';
 import type { Actions } from './types';
 
 // First-run / not-connected card. Explains exactly what Connect changes before
 // the user agrees to it.
 
-const COPY: Readonly<Record<Exclude<HooksState, 'connected'>, { title: string; body: string; button: string | null }>> = {
+interface Copy {
+  readonly title: string;
+  readonly body: string;
+  readonly button: string | null;
+  /** Connect even though the check behind this state failed. */
+  readonly force?: boolean;
+}
+
+const COPY: Readonly<Record<Exclude<HooksState, 'connected'>, Copy>> = {
   disconnected: {
     title: 'Connect meetUp to Claude Code',
-    body: 'Adds meetUp hooks to ~/.claude/settings.json (a backup is saved first) and starts meetUp at login. Disconnect anytime from the ◉ menu-bar item.',
+    body: `Adds meetUp hooks to ${words.settingsFile} (a backup is saved first) and starts meetUp at login. Disconnect anytime from ${words.trayItem}.`,
     button: 'Connect',
+  },
+  'needs-git-bash': {
+    title: 'Install Git for Windows first',
+    body: 'Claude Code runs hooks in Git Bash on Windows, and meetUp couldn’t find it. Install Git for Windows (git-scm.com), then click Connect. If Git is installed somewhere unusual, set CLAUDE_CODE_GIT_BASH_PATH or connect anyway.',
+    button: 'Connect anyway',
+    force: true,
   },
   outdated: {
     title: 'Reconnect meetUp',
-    body: 'Your Claude Code hooks point to an older copy of meetUp. Reconnect to use this one.',
+    body: 'Your Claude Code hooks point to an older copy or version of meetUp. Reconnect to update them.',
     button: 'Reconnect',
   },
   'needs-move': {
@@ -23,7 +38,7 @@ const COPY: Readonly<Record<Exclude<HooksState, 'connected'>, { title: string; b
   },
   error: {
     title: 'Can’t read Claude Code settings',
-    body: '~/.claude/settings.json isn’t valid JSON, so meetUp won’t touch it. Fix the file, then reopen meetUp.',
+    body: `${words.settingsFile} isn’t valid JSON, so meetUp won’t touch it. Fix the file, then reopen meetUp.`,
     button: null,
   },
 };
@@ -37,7 +52,7 @@ export function setupCard(state: HooksState, a: Actions): HTMLElement | null {
     h('div', { class: 'status', text: copy.body }),
     copy.button
       ? h('div', { class: 'btns' }, [
-          h('button', { class: 'btn primary', text: copy.button, onClick: a.connect }),
+          h('button', { class: 'btn primary', text: copy.button, onClick: () => a.connect(copy.force === true) }),
           h('span', { class: 'hint', text: 'Then restart open Claude Code sessions.' }),
         ])
       : null,

@@ -1,0 +1,53 @@
+import { open } from 'node:fs/promises';
+import { isTranscriptPath } from './transcriptTitle';
+
+// The model a session is using right now = the model on the newest assistant
+// line of its transcript. Hooks don't carry it on ordinary events, and the
+// user can switch with /model mid-session, so we read the file's tail.
+// Same guard as the title lookup: only .jsonl under ~/.claude/projects, and
+// only the last 128 KB. Only the model id is extracted; nothing else is kept.
+
+const TAIL_BYTES = 128 * 1024;
+const MODEL_ID = /^[A-Za-z0-9._:@\-[\]]{1,100}$/;
+
+/** Model id from the last assistant entry in JSONL content, or null. */
+export function lastModelFromJsonl(content: string): string | null {
+  const lines = content.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? '';
+    if (!line.includes('"assistant"') || !line.includes('"model"')) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue; // first line of the tail is usually cut in half
+    }
+    const model = modelOf(entry);
+    if (model) return model;
+  }
+  return null;
+}
+
+function modelOf(entry: unknown): string | null {
+  if (typeof entry !== 'object' || entry === null) return null;
+  const e = entry as { type?: unknown; message?: { role?: unknown; model?: unknown } };
+  if (e.type !== 'assistant' || e.message?.role !== 'assistant') return null;
+  const model = e.message.model;
+  // "<synthetic>" marks locally generated error/notice messages, not a model.
+  if (typeof model !== 'string' || !MODEL_ID.test(model)) return null;
+  return model;
+}
+
+export async function readLastModel(path: string): Promise<string | null> {
+  if (!isTranscriptPath(path)) return null;
+  const handle = await open(path, 'r');
+  try {
+    const { size } = await handle.stat();
+    const length = Math.min(size, TAIL_BYTES);
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buf, 0, length, size - length);
+    return lastModelFromJsonl(buf.subarray(0, bytesRead).toString('utf8'));
+  } finally {
+    await handle.close();
+  }
+}

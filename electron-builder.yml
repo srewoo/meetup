@@ -1,7 +1,10 @@
-# Packaging config: `npm run dist` → release/meetUp-<version>-arm64.dmg
-# Unsigned distribution: electron-builder's signing is disabled (identity: null)
-# and build/afterPack.cjs applies an ad-hoc signature instead, which Apple
-# Silicon requires for an app to launch at all.
+# Packaging config:
+#   npm run dist:mac  → release/meetUp-<version>-arm64.dmg      (macOS, Apple Silicon)
+#   npm run dist:win  → release/meetUp-Setup-<version>.exe      (Windows x64 installer)
+# Unsigned distribution. macOS: electron-builder's signing is disabled
+# (identity: null) and build/afterPack.cjs applies an ad-hoc signature, which
+# Apple Silicon requires for an app to launch at all. Windows: no Authenticode
+# certificate, so SmartScreen warns on first run (see INSTALL.md).
 
 appId: com.meetup.agentwidget
 productName: meetUp
@@ -25,9 +28,9 @@ extraResources:
 
 afterPack: build/afterPack.cjs
 
-# Package from the already-installed Electron instead of downloading it again
-# (GitHub release downloads are slow/unreliable on some networks).
-electronDist: node_modules/electron/dist
+# `npm run dist:mac` packages the already-installed (macOS) Electron via
+# -c.electronDist instead of downloading it again. The Windows build downloads
+# the matching win32-x64 Electron once and caches it.
 electronVersion: 33.2.1
 
 mac:
@@ -45,6 +48,29 @@ mac:
     NSHumanReadableCopyright: meetUp — internal tool
     # Shown when ↗ first asks to select a Terminal / iTerm tab.
     NSAppleEventsUsageDescription: meetUp switches to the Terminal tab where a Claude Code agent is running when you click ↗.
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.png
+  # Editing the .exe's icon/version resources needs Wine when building on a
+  # Mac. Off so the installer builds anywhere; turn on when building on
+  # Windows (or in Windows CI) to brand meetUp.exe with the app icon.
+  signAndEditExecutable: false
+
+nsis:
+  # Per-user install into %LOCALAPPDATA%\Programs\meetUp: no admin prompt, and
+  # a stable path for the hook command in ~/.claude/settings.json.
+  oneClick: true
+  perMachine: false
+  artifactName: meetUp-Setup-${version}.${ext}
+  shortcutName: meetUp
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
 
 dmg:
   title: meetUp

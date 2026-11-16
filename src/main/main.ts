@@ -1,8 +1,9 @@
-import { app, globalShortcut, type BrowserWindow, type Tray } from 'electron';
+import { app, globalShortcut, nativeTheme, powerMonitor, type BrowserWindow, type Tray } from 'electron';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
-import { CONFIG_DIR, HOLD_SECONDS, PORT, REPLY_HOLD_SECONDS } from '../shared/config';
-import { loadPrefs, savePrefs } from './prefs';
+import { AWAY_AFTER_SECONDS, CONFIG_DIR, PORT, PORT_ATTEMPTS, REPLY_HOLD_SECONDS } from '../shared/config';
+import { clearPort, portCandidates, writePort } from '../shared/portFile';
+import { loadPrefs, savePrefs, WIDTHS, type Prefs } from './prefs';
 import type { ContractFailure, HooksState, Snapshot } from '../shared/types';
 import { ContractWatch } from './contractWatch';
 import { createFileSink } from './logFile';
@@ -11,11 +12,11 @@ import { connectHooks, disconnectHooks, hookStatus } from './hooksSetup';
 import { CHANNELS, registerIpc } from './ipc';
 import { addLogSink, log } from './logger';
 import { PromptBroker } from './promptBroker';
-import { startServer } from './server';
+import { boundPort, startServer } from './server';
 import { SessionStore } from './sessionStore';
 import { ensureToken } from './token';
 import { createTray } from './tray';
-import { createWidgetWindow } from './window';
+import { createWidgetWindow, resetPosition, setWidth } from './window';
 
 // Wires store + broker + local server + widget window + tray, owns lifecycle.
 
@@ -41,8 +42,13 @@ function contractKindOf(resolution: string): ContractFailure['kind'] | null {
   return null;
 }
 
+/** Someone can actually see the widget: it is showing and the user is at the computer. */
+function isWatching(win: BrowserWindow): boolean {
+  return !win.isDestroyed() && win.isVisible() && powerMonitor.getSystemIdleTime() < AWAY_AFTER_SECONDS;
+}
+
 async function boot(): Promise<void> {
-  if (ensureInApplications()) return; // relaunching from /Applications
+  if (process.platform === 'darwin' && ensureInApplications()) return; // relaunching from /Applications
   app.dock?.hide(); // a utility widget, not a Dock app
   addLogSink(createFileSink(join(CONFIG_DIR, 'logs')));
   log.info('starting', { version: app.getVersion(), packaged: app.isPackaged });
@@ -50,6 +56,11 @@ async function boot(): Promise<void> {
   const token = ensureToken();
   const store = new SessionStore();
   let prefs = loadPrefs();
+  nativeTheme.themeSource = prefs.theme;
+  const updatePrefs = (patch: Partial<Prefs>): void => {
+    prefs = { ...prefs, ...patch };
+    savePrefs(prefs);
+  };
   let contract: readonly ContractFailure[] = [];
   const watch = new ContractWatch((sessionId, kind) => {
     log.warn('hook decision ignored by Claude Code', { kind, sessionId });
@@ -57,8 +68,14 @@ async function boot(): Promise<void> {
     store.markIgnored(sessionId, kind);
   });
   store.onEvent((p) => watch.onEvent(p));
+  const win = createWidgetWindow({
+    width: WIDTHS[prefs.width],
+    position: prefs.position,
+    onMoved: (position) => updatePrefs({ position }),
+  });
   const broker = new PromptBroker(store, {
-    holdMs: HOLD_SECONDS * 1000,
+    holdMs: () => prefs.holdSeconds * 1000,
+    isWatching: () => isWatching(win),
     replyHoldMs: REPLY_HOLD_SECONDS * 1000,
     replyEnabled: () => prefs.replyBox,
     onDecision: (sessionId, reply) => {
@@ -66,23 +83,24 @@ async function boot(): Promise<void> {
       if (kind) watch.expect(sessionId, kind);
     },
   });
-  const win = createWidgetWindow();
   let server: Server | null = null;
   let hooks: HooksState = hookStatus();
 
   try {
-    server = await startServer({ store, broker, token, port: PORT });
+    server = await startServer({ store, broker, token, ports: portCandidates() });
+    writePort(boundPort(server)); // hook.js reads this to find us
   } catch (err) {
-    log.error('server failed to start', { port: PORT, error: String(err) });
+    log.error('server failed to start', { firstPort: PORT, attempts: PORT_ATTEMPTS, error: String(err) });
   }
 
+  const portRange = `${PORT}–${PORT + PORT_ATTEMPTS - 1}`;
   let pushTimer: NodeJS.Timeout | null = null;
   const push = (): void => {
     if (pushTimer) return;
     pushTimer = setTimeout(() => {
       pushTimer = null;
       if (win.isDestroyed()) return;
-      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, hooks, contract };
+      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract };
       win.webContents.send(CHANNELS.snapshot, snap);
     }, PUSH_THROTTLE_MS);
   };
@@ -90,8 +108,8 @@ async function boot(): Promise<void> {
     hooks = next;
     push();
   };
-  const connect = (): void => {
-    refreshHooks(connectHooks());
+  const connect = (force = false): void => {
+    refreshHooks(connectHooks(force));
     if (app.isPackaged && hooks === 'connected') app.setLoginItemSettings({ openAtLogin: true });
   };
 
@@ -106,19 +124,23 @@ async function boot(): Promise<void> {
   });
 
   tray = createTray({
-    win,
     shortcut: TOGGLE_SHORTCUT,
     serverOk: () => server !== null,
     hookStatus: () => {
       refreshHooks();
       return hooks;
     },
-    connect,
+    connect: () => connect(),
     disconnect: () => refreshHooks(disconnectHooks()),
-    replyBox: () => prefs.replyBox,
-    setReplyBox: (on: boolean) => {
-      prefs = { ...prefs, replyBox: on };
-      savePrefs(prefs);
+    prefs: () => prefs,
+    setPrefs: (patch) => {
+      updatePrefs(patch);
+      if (patch.theme) nativeTheme.themeSource = patch.theme;
+      if (patch.width) setWidth(win, WIDTHS[patch.width]);
+    },
+    resetPosition: () => {
+      resetPosition(win);
+      updatePrefs({ position: null });
     },
     toggle: () => toggle(win),
   });
@@ -132,6 +154,7 @@ async function boot(): Promise<void> {
     watch.dispose();
     broker.releaseAll(); // hand every held prompt back to VS Code
     server?.close();
+    if (server) clearPort(); // only remove the file we wrote
     globalShortcut.unregisterAll();
     tray?.destroy();
   });

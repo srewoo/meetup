@@ -22,4 +22,7 @@ mkdirSync('dist/renderer', { recursive: true });
 cpSync('src/renderer/index.html', 'dist/renderer/index.html');
 cpSync('src/renderer/styles.css', 'dist/renderer/styles.css');
 cpSync('src/renderer/robot.css', 'dist/renderer/robot.css');
+// Windows tray icon (macOS uses a text-only menu-bar item).
+mkdirSync('dist/assets', { recursive: true });
+cpSync('build/icon.png', 'dist/assets/tray.png');
 console.log('meetUp built → dist/');

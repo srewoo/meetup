@@ -31,6 +31,10 @@ export const hookPayloadSchema = z
     // Stop: what the agent last said, and whether a Stop hook already made it continue.
     last_assistant_message: z.string().max(200_000).optional(),
     stop_hook_active: z.boolean().optional(),
+    // SessionStart carries the model on recent Claude Code versions. Shape is
+    // not guaranteed (string or object), so it is never allowed to fail
+    // validation; Session normalises it.
+    model: z.unknown().optional(),
   })
   .passthrough();
 

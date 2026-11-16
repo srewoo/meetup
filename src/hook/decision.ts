@@ -61,3 +61,12 @@ export function replyOutput(reply: BrokerReply): HookOutput | null {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/**
+ * JSON for stdout with every non-ASCII character written as a \uXXXX escape.
+ * The result is still valid JSON for the same value, but it survives any
+ * console code page or shell re-encoding (Windows Git Bash / PowerShell).
+ */
+export function serializeOutput(out: HookOutput): string {
+  return JSON.stringify(out).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}

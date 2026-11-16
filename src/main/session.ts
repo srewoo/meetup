@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import type { HookPayload, HostInfo } from '../shared/hookEvent';
 import type { ContractKind, PendingPrompt, SessionPhase, SessionView, Step, TerminalLine } from '../shared/types';
 import { clip, describeTool, TASK_TOOLS } from './describeTool';
+import { canJumpTo } from './focus';
 import { HelperTracker } from './helpers';
 import { TaskTracker } from './taskTracker';
 
@@ -16,6 +17,14 @@ function titleCase(text: string): string {
 function lastLine(text: string): string {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   return clip(lines[lines.length - 1] ?? '', 80);
+}
+
+const MODEL_ID = /^[A-Za-z0-9._:@\-[\]]{1,100}$/;
+
+/** Accepts "claude-…" or { id: "claude-…" }; anything else is ignored. */
+function modelIdOf(value: unknown): string | null {
+  const raw = typeof value === 'object' && value !== null ? (value as { id?: unknown }).id : value;
+  return typeof raw === 'string' && MODEL_ID.test(raw) ? raw : null;
 }
 
 export class Session {
@@ -35,6 +44,7 @@ export class Session {
   private readonly helpers = new HelperTracker();
   private terminal: TerminalLine | null = null;
   private pending: PendingPrompt | null = null;
+  private model: string | null = null;
   readonly colorIndex: number;
 
   constructor(id: string, colorIndex: number) {
@@ -48,6 +58,8 @@ export class Session {
     // Merge: frequent events omit tty, and must not erase the one we know.
     if (Object.keys(host).length > 0) this.host = { ...this.host, ...host };
     if (p.session_title) this.title = clip(p.session_title, 40);
+    const fromHook = modelIdOf(p.model);
+    if (fromHook) this.model = fromHook;
 
     // Events from inside a subagent belong to that helper, not the parent.
     if (p.agent_id) {
@@ -120,6 +132,14 @@ export class Session {
     this.setStatus(`Claude Code ignored your ${what} — use VS Code`, 'needs-you', true);
   }
 
+  /** Returns true if the model changed. */
+  setModel(id: string): boolean {
+    const clean = modelIdOf(id);
+    if (!clean || clean === this.model) return false;
+    this.model = clean;
+    return true;
+  }
+
   hasTitle(): boolean {
     return this.title.length > 0;
   }
@@ -152,7 +172,8 @@ export class Session {
       pending: this.pending,
       helpers: this.helpers.views(this.colorIndex),
       colorIndex: this.colorIndex,
-      canJump: this.cwd.length > 0,
+      canJump: canJumpTo(this.host, this.cwd),
+      model: this.model,
       updatedAt: this.updatedAt,
     };
   }

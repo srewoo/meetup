@@ -14,7 +14,8 @@ const api: MeetUpApi = {
   jumpToSession: (sessionId: string) => ipcRenderer.send('meetup:jump', sessionId),
   setContentHeight: (height: number) => ipcRenderer.send('meetup:height', height),
   hideWindow: () => ipcRenderer.send('meetup:hide'),
-  connectHooks: () => ipcRenderer.send('meetup:connect'),
+  connectHooks: (force?: boolean) => ipcRenderer.send('meetup:connect', force === true),
+  platform: process.platform,
   clearContractWarning: () => ipcRenderer.send('meetup:clear-contract'),
   quitApp: () => ipcRenderer.send('meetup:quit'),
 };

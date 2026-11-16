@@ -1,24 +1,87 @@
 :root {
+  /* Dark theme (default). Every colour the stylesheet uses is a token here, so
+     the light theme below only redefines tokens. Text tokens are checked for
+     WCAG AA contrast (≥ 4.5:1) against the surfaces by test/contrast.test.ts. */
   --bg: rgba(20, 20, 21, 0.97);
   --card: #1d1d1f;
   --card-hover: #242427;
+  --sunken: rgba(0, 0, 0, 0.35);
+  --terminal: #0e0e0f;
   --line: rgba(255, 255, 255, 0.07);
+  --wash-1: rgba(255, 255, 255, 0.045);
+  --wash-2: rgba(255, 255, 255, 0.08);
+  --wash-3: rgba(255, 255, 255, 0.13);
+  --scrollbar: rgba(255, 255, 255, 0.16);
+  --scrollbar-hover: rgba(255, 255, 255, 0.28);
   --text: #f4f4f5;
-  --muted: #8e8e93;
-  --faint: #5c5c61;
+  --text-soft: #cfcfd4;
+  --muted: #9d9da3;
+  --faint: #8a8a90;
   --lime: #d4f53c;
   --lime-dim: rgba(212, 245, 60, 0.14);
+  --accent-text: #d4f53c;
+  --accent-line: rgba(212, 245, 60, 0.35);
+  --on-accent: #111113;
+  --on-danger: #1a0d0d;
+  --focus: #d4f53c;
   --danger: #ff6b6b;
+  --danger-wash: rgba(255, 107, 107, 0.12);
+  --danger-line: rgba(255, 107, 107, 0.45);
   --ok: #34c759;
-  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --chip-fallback: #a1a1aa;
+  --chip-fable: #c4a5ff;
+  --chip-opus: #f5a76c;
+  --chip-sonnet: #7cb8ff;
+  --chip-haiku: #5fd4b8;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Cascadia Mono', monospace;
   color-scheme: dark;
+}
+
+/* Light theme: follows the OS, or the tray's Appearance setting (Electron's
+   nativeTheme.themeSource drives prefers-color-scheme). Lime is too pale to
+   read as text on white, so accent text uses a deep olive instead. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: rgba(250, 250, 251, 0.97);
+    --card: #ffffff;
+    --card-hover: #f2f2f4;
+    --sunken: rgba(0, 0, 0, 0.04);
+    --terminal: #f3f3f5;
+    --line: rgba(0, 0, 0, 0.09);
+    --wash-1: rgba(0, 0, 0, 0.035);
+    --wash-2: rgba(0, 0, 0, 0.06);
+    --wash-3: rgba(0, 0, 0, 0.1);
+    --scrollbar: rgba(0, 0, 0, 0.2);
+    --scrollbar-hover: rgba(0, 0, 0, 0.32);
+    --text: #1c1c1e;
+    --text-soft: #3a3a3f;
+    --muted: #5e5e65;
+    --faint: #67676e;
+    --lime: #c8ee22;
+    --lime-dim: rgba(120, 160, 0, 0.14);
+    --accent-text: #4a6400;
+    --accent-line: rgba(90, 125, 0, 0.5);
+    --on-accent: #111113;
+    --on-danger: #ffffff;
+    --focus: #4a6400;
+    --danger: #c92a2a;
+    --danger-wash: rgba(201, 42, 42, 0.09);
+    --danger-line: rgba(201, 42, 42, 0.45);
+    --ok: #1f8f45;
+    --chip-fallback: #5e5e66;
+    --chip-fable: #6d3fe0;
+    --chip-opus: #9c4208;
+    --chip-sonnet: #1d63c4;
+    --chip-haiku: #08694f;
+    color-scheme: light;
+  }
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body {
   background: transparent;
-  font: 12px/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'Helvetica Neue', sans-serif;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -37,12 +100,12 @@ body { padding: 8px; }
   max-height: calc(100vh - 16px);
   /* Shadow must fade out within body's 8px padding: anything larger is clipped
      at the transparent window's edge and shows as a hard grey box. */
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 1px 0 var(--wash-1) inset;
   overflow: hidden;
 }
 
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: 6px; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 
 /* ── Header ───────────────────────────────────────────── */
 .header {
@@ -58,7 +121,7 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 .header .spacer { flex: 1; }
 .header .actions { display: flex; gap: 2px; -webkit-app-region: no-drag; }
 .icon-btn { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
-.icon-btn:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+.icon-btn:hover { background: var(--wash-2); color: var(--text); }
 .icon-btn svg { width: 13px; height: 13px; }
 .back-btn { -webkit-app-region: no-drag; }
 
@@ -66,8 +129,8 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 .header { flex: none; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .scroll::-webkit-scrollbar { width: 8px; }
-.scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
-.scroll::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.28); }
+.scroll::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+.scroll::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-hover); }
 .scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* ── List ─────────────────────────────────────────────── */
@@ -79,14 +142,32 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
   transition: background 120ms ease;
 }
 .row:hover { background: var(--card-hover); }
-.row.needs-you { box-shadow: inset 0 0 0 1px rgba(212, 245, 60, 0.35); }
+.row.needs-you { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .row .body { flex: 1; min-width: 0; }
-.row .title { font-weight: 650; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status { color: var(--muted); font-size: 11px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status.hl { color: var(--lime); font-weight: 600; }
-.progress-label { color: var(--lime); font-size: 10.5px; font-weight: 700; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.row .title { flex: 1; min-width: 0; text-align: left; font-weight: 650; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Model chip: family-tinted pill. Hues stay away from lime, which means "needs you". */
+.model-chip {
+  --chip: var(--chip-fallback);
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px 1px 5px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 650; letter-spacing: 0.01em; line-height: 14px; white-space: nowrap;
+  color: var(--chip);
+  background: color-mix(in srgb, var(--chip) 14%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--chip) 35%, transparent);
+}
+.model-chip .model-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--chip); }
+.model-chip.fable { --chip: var(--chip-fable); }
+.model-chip.opus { --chip: var(--chip-opus); }
+.model-chip.sonnet { --chip: var(--chip-sonnet); }
+.model-chip.haiku { --chip: var(--chip-haiku); }
+.header .model-chip { margin-left: 6px; }
+.status { color: var(--muted); font-size: 11.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.hl { color: var(--accent-text); font-weight: 600; }
+.progress-label { color: var(--accent-text); font-size: 10.5px; font-weight: 700; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .progress-label.muted { color: var(--faint); }
-.bar { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); margin-top: 5px; overflow: hidden; }
+.bar { height: 3px; border-radius: 3px; background: var(--wash-2); margin-top: 5px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--lime); border-radius: 3px; transition: width 300ms ease; }
 .bar.indeterminate > i { width: 30%; animation: slide 1.3s ease-in-out infinite; }
 .row .side { display: flex; flex-direction: column; gap: 4px; align-items: center; }
@@ -94,27 +175,28 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 /* Robot avatars live in robot.css */
 
 /* ── Prompt cards ─────────────────────────────────────── */
-.prompt { margin-top: 8px; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); cursor: default; }
-.prompt .q { font-weight: 600; font-size: 11.5px; margin-bottom: 6px; }
-.prompt .code { font-family: var(--mono); font-size: 10.5px; color: #c9c9ce; background: rgba(255,255,255,0.04); padding: 5px 6px; border-radius: 5px; word-break: break-all; max-height: 64px; overflow: auto; user-select: text; }
+.prompt { margin-top: 8px; padding: 8px; border-radius: 8px; background: var(--sunken); cursor: default; }
+.prompt .q { font-weight: 600; font-size: 12px; margin-bottom: 6px; }
+/* Commands wrap at natural break points and show ~8 lines before scrolling. */
+.prompt .code { font-family: var(--mono); font-size: 11.5px; line-height: 1.45; color: var(--text-soft); background: var(--wash-1); padding: 6px 7px; border-radius: 5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 136px; overflow: auto; user-select: text; }
 .prompt .btns { display: flex; gap: 6px; margin-top: 7px; align-items: center; }
-.btn { padding: 4px 10px; border-radius: 6px; font-weight: 650; font-size: 11px; background: rgba(255, 255, 255, 0.08); }
-.btn:hover { background: rgba(255, 255, 255, 0.14); }
-.btn.primary { background: var(--lime); color: #111; }
+.btn { padding: 5px 11px; border-radius: 6px; font-weight: 650; font-size: 11.5px; background: var(--wash-2); }
+.btn:hover { background: var(--wash-3); }
+.btn.primary { background: var(--lime); color: var(--on-accent); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.option { display: block; width: 100%; text-align: left; margin-top: 4px; font-weight: 500; padding: 6px 8px; }
-.btn.option.selected { background: var(--lime-dim); box-shadow: inset 0 0 0 1px var(--lime); }
-.btn.option small { display: block; color: var(--muted); font-size: 10px; margin-top: 1px; }
+.btn.option.selected { background: var(--lime-dim); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.btn.option small { display: block; color: var(--muted); font-size: 10.5px; margin-top: 1px; }
 .field {
   width: 100%; margin-top: 6px; padding: 6px 8px; border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05);
-  color: var(--text); font: inherit; font-size: 11.5px; user-select: text; outline: none;
+  border: 1px solid var(--wash-3); background: var(--wash-1);
+  color: var(--text); font: inherit; font-size: 12px; user-select: text; outline: none;
 }
 .field::placeholder { color: var(--faint); }
-.field:focus { border-color: var(--lime); background: rgba(255, 255, 255, 0.08); }
+.field:focus { border-color: var(--focus); background: var(--wash-2); }
 .qblock + .qblock { margin-top: 10px; }
-.prompt.reply .said { color: #c9c9ce; font-size: 11px; line-height: 1.4; font-style: italic; max-height: 46px; overflow: hidden; }
-.handoff { margin-left: auto; color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.prompt.reply .said { color: var(--text-soft); font-size: 11.5px; line-height: 1.4; font-style: italic; max-height: 46px; overflow: hidden; }
+.handoff { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .handoff:hover { color: var(--text); }
 
 /* ── Detail ───────────────────────────────────────────── */
@@ -130,7 +212,7 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 .steps { list-style: none; display: flex; flex-direction: column; gap: 5px; padding: 8px 4px; border-top: 1px solid var(--line); }
 .steps li { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); }
 .steps li.running { color: var(--text); font-weight: 600; }
-.steps li.done { color: #b5b5ba; }
+.steps li.done { color: var(--text-soft); }
 .steps li.failed { color: var(--danger); }
 .steps li.done .mark { color: var(--ok); }
 .steps li.done .mark circle { opacity: 0.7; }
@@ -138,16 +220,16 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 .steps .mark svg { width: 13px; height: 13px; }
 .steps .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid var(--faint); border-top-color: var(--lime); animation: spin 0.8s linear infinite; }
-.terminal { margin-top: 6px; background: #0e0e0f; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font-family: var(--mono); font-size: 10.5px; }
-.terminal .tlabel { font-family: -apple-system, sans-serif; color: var(--muted); font-size: 10px; font-weight: 600; margin-bottom: 4px; }
+.terminal { margin-top: 6px; background: var(--terminal); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font-family: var(--mono); font-size: 10.5px; }
+.terminal .tlabel { font-family: -apple-system, 'Segoe UI', sans-serif; color: var(--muted); font-size: 10px; font-weight: 600; margin-bottom: 4px; }
 .terminal .cmd { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.terminal .cmd b { color: var(--lime); font-weight: 600; }
+.terminal .cmd b { color: var(--accent-text); font-weight: 600; }
 .terminal .out { color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Helpers (subagents) ──────────────────────────────── */
-.helpers { margin-top: 7px; padding-left: 7px; border-left: 1.5px solid rgba(255, 255, 255, 0.09); display: flex; flex-direction: column; gap: 3px; }
+.helpers { margin-top: 7px; padding-left: 7px; border-left: 1.5px solid var(--wash-2); display: flex; flex-direction: column; gap: 3px; }
 .helper { display: flex; align-items: center; gap: 6px; font-size: 10.5px; min-width: 0; }
-.helper .htype { font-weight: 650; color: #dcdce1; flex: none; }
+.helper .htype { font-weight: 650; color: var(--text-soft); flex: none; }
 .helper .hstatus { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .helper.done .htype { color: var(--muted); }
 .helper.more { color: var(--faint); padding-left: 24px; }
@@ -160,15 +242,15 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 .helper-block .steps li { font-size: 10.5px; }
 
 /* ── Quit confirmation ────────────────────────────────── */
-.confirm { margin: 0 6px 6px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px rgba(255, 107, 107, 0.45); }
+.confirm { margin: 0 6px 6px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--danger-line); }
 .confirm .q { font-weight: 650; font-size: 12.5px; margin-bottom: 3px; }
 .confirm .status { white-space: normal; line-height: 1.4; }
 .confirm .btns { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
-.btn.danger { background: var(--danger); color: #1a0d0d; }
+.btn.danger { background: var(--danger); color: var(--on-danger); }
 .btn.danger:hover { filter: brightness(1.08); }
 
 /* ── Setup card ───────────────────────────────────────── */
-.setup { margin: 0 6px 6px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px rgba(212, 245, 60, 0.35); }
+.setup { margin: 0 6px 6px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .setup .q { font-weight: 650; font-size: 12.5px; margin-bottom: 3px; }
 .setup .status { white-space: normal; line-height: 1.4; }
 .setup .btns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
@@ -176,7 +258,7 @@ button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; bord
 
 /* ── Empty / banner ───────────────────────────────────── */
 .empty { padding: 4px 14px 14px; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 11.5px; }
-.banner { margin: 0 6px 6px; padding: 7px 9px; border-radius: 8px; background: rgba(255, 107, 107, 0.12); color: var(--danger); font-size: 11px; }
+.banner { margin: 0 6px 6px; padding: 7px 9px; border-radius: 8px; background: var(--danger-wash); color: var(--danger); font-size: 11px; }
 
 @keyframes pulse { 50% { opacity: 0.35; } }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }

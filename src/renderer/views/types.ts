@@ -10,7 +10,8 @@ export interface Actions {
   readonly toggleCollapsed: () => void;
   readonly toggleMuted: () => void;
   readonly hide: () => void;
-  readonly connect: () => void;
+  /** force: connect even though a prerequisite check failed. */
+  readonly connect: (force?: boolean) => void;
   readonly clearContractWarning: () => void;
   /** ✕ in the header: ask first; confirm → quit meetUp completely. */
   readonly askQuit: () => void;

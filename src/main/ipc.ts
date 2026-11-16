@@ -31,7 +31,7 @@ const resolutionSchema = z.discriminatedUnion('kind', [
 const resolveArgs = z.tuple([sessionId, z.string().uuid(), resolutionSchema]);
 
 export interface IpcHandlers {
-  readonly connect: () => void;
+  readonly connect: (force: boolean) => void;
   readonly clearContract: () => void;
 }
 
@@ -58,8 +58,8 @@ export function registerIpc(win: BrowserWindow, store: SessionStore, broker: Pro
   ipcMain.on(CHANNELS.hide, (e) => {
     if (fromWidget(e)) win.hide();
   });
-  ipcMain.on(CHANNELS.connect, (e) => {
-    if (fromWidget(e)) on.connect();
+  ipcMain.on(CHANNELS.connect, (e, force: unknown) => {
+    if (fromWidget(e)) on.connect(force === true);
   });
   ipcMain.on(CHANNELS.clearContract, (e) => {
     if (fromWidget(e)) on.clearContract();

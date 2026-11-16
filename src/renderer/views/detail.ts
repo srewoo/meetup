@@ -3,6 +3,7 @@ import { avatarFor } from '../avatar';
 import { h, iconButton } from '../dom';
 import { icons } from '../icons';
 import { helperSection } from './helpers';
+import { modelChip } from './modelChip';
 import { progressBlock } from './list';
 import { promptCard } from './prompt';
 import { stepList } from './steps';
@@ -23,6 +24,7 @@ export function detailView(s: SessionView, a: Actions): HTMLElement[] {
   const head = h('div', { class: 'header' }, [
     iconButton(icons.back(), 'Back to all agents', a.back, 'back-btn'),
     h('span', { class: 'name', text: s.project }),
+    modelChip(s.model),
     h('span', { class: 'spacer' }),
     h('div', { class: 'actions' }, [
       s.canJump ? iconButton(icons.jump(), 'Jump to this agent', () => a.jump(s.id)) : null,

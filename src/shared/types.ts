@@ -87,10 +87,12 @@ export interface SessionView {
   readonly helpers: readonly HelperView[];
   readonly colorIndex: number;
   readonly canJump: boolean;
+  /** Raw model id currently in use, e.g. "claude-opus-5-5"; null until known. */
+  readonly model: string | null;
   readonly updatedAt: number;
 }
 
-export type HooksState = 'connected' | 'outdated' | 'disconnected' | 'needs-move' | 'error';
+export type HooksState = 'connected' | 'outdated' | 'disconnected' | 'needs-move' | 'needs-git-bash' | 'error';
 
 /** Which kind of decision meetUp sent that Claude Code then ignored. */
 export type ContractKind = 'permission' | 'answer' | 'reply';
@@ -103,6 +105,8 @@ export interface ContractFailure {
 export interface Snapshot {
   readonly sessions: readonly SessionView[];
   readonly serverOk: boolean;
+  /** Ports the server tries, for the "all busy" message, e.g. "47821–47830". */
+  readonly portRange: string;
   readonly hooks: HooksState;
   /** Decisions Claude Code ignored this run (one per kind, latest). */
   readonly contract: readonly ContractFailure[];
@@ -127,7 +131,10 @@ export interface MeetUpApi {
   jumpToSession(sessionId: string): void;
   setContentHeight(height: number): void;
   hideWindow(): void;
-  connectHooks(): void;
+  /** force: connect even if a prerequisite check (Git Bash) failed. */
+  connectHooks(force?: boolean): void;
+  /** process.platform of the app, for platform-specific wording. */
+  readonly platform: string;
   /** Clear the "Claude Code ignored meetUp" warning. */
   clearContractWarning(): void;
   /** Quit meetUp completely (held prompts are handed back to VS Code first). */

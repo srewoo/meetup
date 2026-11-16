@@ -16,13 +16,23 @@ interface Waiting {
 }
 
 export interface BrokerOptions {
-  readonly holdMs: number;
+  /** Read on every prompt so a changed preference applies immediately. */
+  readonly holdMs: number | (() => number);
   readonly replyHoldMs: number;
   /** Whether finished agents should wait for a reply (user preference). */
   readonly replyEnabled: () => boolean;
   /** Fired when a real decision (not a handoff) is sent back to the hook. */
   readonly onDecision?: (sessionId: string, reply: BrokerReply) => void;
+  /**
+   * False when nobody can see the widget (hidden, or the user is away). Then
+   * permissions and questions go straight to VS Code instead of waiting out
+   * the hold, because VS Code's own dialog never expires.
+   */
+  readonly isWatching?: () => boolean;
 }
+
+/** Status shown on a row after its prompt went to VS Code. */
+export const ASKED_IN_VSCODE = 'Asked in VS Code';
 
 /** Which resolutions are valid for which prompt kind. */
 const VALID: Readonly<Record<PromptResolution['kind'], ReadonlySet<PendingPrompt['kind']>>> = {
@@ -50,6 +60,10 @@ export class PromptBroker {
     this.store.apply(envelope);
     const prompt = this.buildPrompt(envelope);
     if (!prompt) return Promise.resolve({ resolution: 'handoff' });
+    if (prompt.kind !== 'reply' && this.opts.isWatching?.() === false) {
+      this.store.setPending(payload.session_id, null, ASKED_IN_VSCODE);
+      return Promise.resolve({ resolution: 'handoff' });
+    }
 
     this.store.setPending(payload.session_id, prompt);
 
@@ -64,7 +78,7 @@ export class PromptBroker {
         if (reply.resolution !== 'handoff') this.opts.onDecision?.(payload.session_id, reply);
         resolve(reply);
       };
-      const timedOut = prompt.kind === 'reply' ? undefined : 'Asked in VS Code';
+      const timedOut = prompt.kind === 'reply' ? undefined : ASKED_IN_VSCODE;
       const timer = setTimeout(() => finish({ resolution: 'handoff' }, timedOut), prompt.expiresAt - Date.now());
       signal.addEventListener('abort', () => finish({ resolution: 'handoff' }), { once: true });
       this.waiting.set(prompt.id, {
@@ -90,7 +104,8 @@ export class PromptBroker {
   private buildPrompt(envelope: Envelope): PendingPrompt | null {
     const { payload } = envelope;
     const id = randomUUID();
-    const expiresAt = Date.now() + this.opts.holdMs;
+    const hold = this.opts.holdMs;
+    const expiresAt = Date.now() + (typeof hold === 'number' ? hold : hold());
     if (payload.hook_event_name === 'PreToolUse' && payload.tool_name === 'AskUserQuestion') {
       const parsed = askQuestionInputSchema.safeParse(payload.tool_input);
       if (!parsed.success) return null; // unknown shape → let VS Code handle it

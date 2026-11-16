@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Envelope } from '../src/shared/hookEvent';
-import { PromptBroker } from '../src/main/promptBroker';
+import { ASKED_IN_VSCODE, PromptBroker } from '../src/main/promptBroker';
 import { SessionStore } from '../src/main/sessionStore';
 
 const permission: Envelope = {
@@ -84,6 +84,28 @@ describe('PromptBroker', () => {
     b.resolve('s1', pendingId(store), { kind: 'handoff' });
     await second;
     expect(onDecision).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends prompts straight to VS Code when nobody is watching the widget', async () => {
+    let watching = false;
+    const b = new PromptBroker(store, { holdMs: 60_000, replyHoldMs: 60_000, replyEnabled: () => true, isWatching: () => watching });
+    await expect(b.request(permission, new AbortController().signal)).resolves.toEqual({ resolution: 'handoff' });
+    expect(store.views()[0]?.pending).toBeNull();
+    expect(store.views()[0]?.status).toBe(ASKED_IN_VSCODE);
+    watching = true;
+    const held = b.request(permission, new AbortController().signal);
+    expect(store.views()[0]?.pending?.kind).toBe('permission');
+    b.releaseAll();
+    await held;
+  });
+
+  it('reads the hold length on every prompt', async () => {
+    let holdMs = 60_000;
+    const b = new PromptBroker(store, { holdMs: () => holdMs, replyHoldMs: 60_000, replyEnabled: () => true });
+    holdMs = 10_000;
+    const reply = b.request(permission, new AbortController().signal);
+    vi.advanceTimersByTime(10_001);
+    await expect(reply).resolves.toEqual({ resolution: 'handoff' });
   });
 
   it('releaseAll hands every held prompt back', async () => {

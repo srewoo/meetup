@@ -1,40 +1,87 @@
-import { app, Menu, nativeImage, Tray, type BrowserWindow } from 'electron';
-import { PORT, REPLY_HOLD_SECONDS } from '../shared/config';
+import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron';
+import { join } from 'node:path';
+import { HOLD_CHOICES, PORT, PORT_ATTEMPTS, REPLY_HOLD_SECONDS } from '../shared/config';
 import type { HookStatus } from './hooksSetup';
+import type { Prefs, Theme, WidthChoice } from './prefs';
 
-// Menu-bar item: status, show/hide, Connect/Disconnect, start at login, quit.
+// Menu-bar item (macOS) / notification-area icon (Windows): status, show/hide,
+// Connect/Disconnect, preferences, start at login, quit.
 
 export interface TrayDeps {
-  readonly win: BrowserWindow;
   readonly shortcut: string;
   readonly serverOk: () => boolean;
   readonly hookStatus: () => HookStatus;
   readonly connect: () => void;
   readonly disconnect: () => void;
   readonly toggle: () => void;
-  readonly replyBox: () => boolean;
-  readonly setReplyBox: (on: boolean) => void;
+  readonly prefs: () => Prefs;
+  readonly setPrefs: (patch: Partial<Prefs>) => void;
+  readonly resetPosition: () => void;
 }
 
+const IS_MAC = process.platform === 'darwin';
+const SETTINGS_PATH = IS_MAC ? '~/.claude/settings.json' : '%USERPROFILE%\\.claude\\settings.json';
+
 function statusLabel(deps: TrayDeps): string {
-  if (!deps.serverOk()) return `Port ${PORT} busy — not listening`;
+  if (!deps.serverOk()) return `Ports ${PORT}–${PORT + PORT_ATTEMPTS - 1} all busy — not listening`;
   switch (deps.hookStatus()) {
     case 'connected':
       return 'Connected to Claude Code';
     case 'outdated':
-      return 'Hooks point to an old copy — reconnect';
+      return 'Hooks need updating — reconnect';
     case 'error':
-      return 'Can’t read ~/.claude/settings.json';
+      return `Can’t read ${SETTINGS_PATH}`;
     case 'needs-move':
       return 'Move meetUp to Applications first';
+    case 'needs-git-bash':
+      return 'Git for Windows not found';
     default:
       return 'Not connected to Claude Code';
   }
 }
 
+function radio<T>(label: string, value: T, current: T, set: (v: T) => void): MenuItemConstructorOptions {
+  return { label, type: 'radio', checked: value === current, click: () => set(value) };
+}
+
+function prefsItems(deps: TrayDeps): MenuItemConstructorOptions[] {
+  const p = deps.prefs();
+  const themes: readonly [Theme, string][] = [
+    ['system', 'Match system'],
+    ['light', 'Light'],
+    ['dark', 'Dark'],
+  ];
+  const widths: readonly [WidthChoice, string][] = [
+    ['compact', 'Compact'],
+    ['comfortable', 'Comfortable'],
+    ['wide', 'Wide'],
+  ];
+  return [
+    {
+      label: 'Wait in widget before VS Code asks',
+      submenu: HOLD_CHOICES.map((s) => radio(`${s} seconds`, s, p.holdSeconds, (v) => deps.setPrefs({ holdSeconds: v }))),
+    },
+    {
+      label: `Keep finished agents open for a reply (${REPLY_HOLD_SECONDS}s)`,
+      type: 'checkbox',
+      checked: p.replyBox,
+      click: (item) => deps.setPrefs({ replyBox: item.checked }),
+    },
+    { label: 'Appearance', submenu: themes.map(([v, l]) => radio(l, v, p.theme, (t) => deps.setPrefs({ theme: t }))) },
+    { label: 'Width', submenu: widths.map(([v, l]) => radio(l, v, p.width, (w) => deps.setPrefs({ width: w }))) },
+    { label: 'Move widget back to the corner', click: deps.resetPosition },
+  ];
+}
+
+function trayImage(): Electron.NativeImage {
+  if (IS_MAC) return nativeImage.createEmpty(); // the macOS item is text-only (setTitle)
+  const icon = nativeImage.createFromPath(join(__dirname, '../assets/tray.png'));
+  return icon.isEmpty() ? icon : icon.resize({ width: 16, height: 16, quality: 'best' });
+}
+
 export function createTray(deps: TrayDeps): Tray {
-  const tray = new Tray(nativeImage.createEmpty());
-  tray.setTitle('◉ meetUp');
+  const tray = new Tray(trayImage());
+  if (IS_MAC) tray.setTitle('◉ meetUp');
   tray.setToolTip('meetUp — Claude Code agents');
 
   const menu = (): Menu => {
@@ -50,12 +97,9 @@ export function createTray(deps: TrayDeps): Tray {
             enabled: status !== 'needs-move',
             click: deps.connect,
           },
-      {
-        label: `Let me reply to finished agents (${REPLY_HOLD_SECONDS}s)`,
-        type: 'checkbox',
-        checked: deps.replyBox(),
-        click: (item) => deps.setReplyBox(item.checked),
-      },
+      { type: 'separator' },
+      ...prefsItems(deps),
+      { type: 'separator' },
       {
         label: 'Start at login',
         type: 'checkbox',
@@ -67,7 +111,9 @@ export function createTray(deps: TrayDeps): Tray {
       { label: 'Quit meetUp', role: 'quit' },
     ]);
   };
-  tray.on('click', () => tray.popUpContextMenu(menu()));
+  // macOS: either click opens the menu. Windows convention: left click
+  // toggles the widget, right click opens the menu.
+  tray.on('click', () => (IS_MAC ? tray.popUpContextMenu(menu()) : deps.toggle()));
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
   return tray;
 }

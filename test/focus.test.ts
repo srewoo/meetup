@@ -38,3 +38,22 @@ describe('tab jump', () => {
     expect(tabScriptArgs({ termProgram: 'Apple_Terminal', tty: 'ttys1"; do shell script "id' })).toBeNull();
   });
 });
+
+describe('Windows jump', () => {
+  it('opens the folder through the editor’s URL handler', async () => {
+    const { windowsEditorUrl } = await import('../src/main/focus');
+    expect(windowsEditorUrl({ termProgram: 'vscode' }, 'C:\\Users\\Jo Doe\\proj')).toBe('vscode://file/C:/Users/Jo%20Doe/proj');
+    expect(windowsEditorUrl({ entrypoint: 'claude-vscode' }, 'D:\\w')).toBe('vscode://file/D:/w');
+    expect(windowsEditorUrl({ termProgram: 'cursor' }, 'C:\\p')).toBe('cursor://file/C:/p');
+  });
+
+  it('offers no jump for terminals or non-drive paths', async () => {
+    const { windowsEditorUrl, canJumpTo } = await import('../src/main/focus');
+    expect(windowsEditorUrl({ termProgram: 'WindowsTerminal' }, 'C:\\p')).toBeNull();
+    expect(windowsEditorUrl({ termProgram: 'vscode' }, '\\\\server\\share')).toBeNull();
+    expect(canJumpTo({ termProgram: 'vscode' }, 'C:\\p', 'win32')).toBe(true);
+    expect(canJumpTo({}, 'C:\\p', 'win32')).toBe(false);
+    expect(canJumpTo({}, '/Users/me/p', 'darwin')).toBe(true);
+    expect(canJumpTo({}, '', 'darwin')).toBe(false);
+  });
+});

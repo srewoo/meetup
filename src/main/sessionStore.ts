@@ -1,6 +1,7 @@
 import type { Envelope, HookPayload, HostInfo } from '../shared/hookEvent';
 import type { ContractKind, PendingPrompt, SessionView } from '../shared/types';
 import { Session } from './session';
+import { readLastModel } from './transcriptModel';
 import { readFirstPrompt } from './transcriptTitle';
 
 // In-memory registry of every live Claude Code session. Bounded so a runaway
@@ -11,14 +12,25 @@ const MAX_SESSIONS = 50;
 export const COLOR_COUNT = 8;
 const ENDED_TTL_MS = 2 * 60_000;
 const IDLE_TTL_MS = 6 * 60 * 60_000;
+/** Re-read a session's transcript tail for its model at most this often. */
+const MODEL_REFRESH_MS = 10_000;
+/** Events after which the model may have changed (a turn started or ended). */
+const MODEL_EVENTS: ReadonlySet<string> = new Set(['SessionStart', 'UserPromptSubmit', 'Stop', 'PostToolUse']);
+
+type Reader = (path: string) => Promise<string | null>;
 
 export class SessionStore {
   private readonly sessions = new Map<string, Session>();
   private readonly listeners = new Set<() => void>();
   private readonly eventListeners = new Set<(payload: HookPayload) => void>();
   private readonly titleLookups = new Set<string>();
+  private readonly modelCheckedAt = new Map<string, number>();
 
-  constructor(private readonly titleReader: (path: string) => Promise<string | null> = readFirstPrompt) {}
+  constructor(
+    private readonly titleReader: Reader = readFirstPrompt,
+    private readonly modelReader: Reader = readLastModel,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -40,7 +52,22 @@ export class SessionStore {
     const session = this.get(payload.session_id);
     session.apply(payload, host);
     this.recoverTitle(session, payload.transcript_path);
+    if (MODEL_EVENTS.has(payload.hook_event_name) && !payload.agent_id) this.refreshModel(session, payload.transcript_path);
     this.emit();
+  }
+
+  /** Throttled transcript-tail read; failures are ignored. */
+  private refreshModel(session: Session, transcriptPath: string | undefined): void {
+    if (!transcriptPath) return;
+    const last = this.modelCheckedAt.get(session.id);
+    const t = this.now();
+    if (last !== undefined && t - last < MODEL_REFRESH_MS) return;
+    this.modelCheckedAt.set(session.id, t);
+    void this.modelReader(transcriptPath)
+      .then((model) => {
+        if (model && this.sessions.get(session.id) === session && session.setModel(model)) this.emit();
+      })
+      .catch(() => undefined);
   }
 
   /** One transcript lookup per untitled session; failures are ignored. */
@@ -77,6 +104,7 @@ export class SessionStore {
 
   dismiss(sessionId: string): boolean {
     this.titleLookups.delete(sessionId);
+    this.modelCheckedAt.delete(sessionId);
     const removed = this.sessions.delete(sessionId);
     if (removed) this.emit();
     return removed;
@@ -99,6 +127,7 @@ export class SessionStore {
       const stale = now - s.updatedAt > IDLE_TTL_MS && s.pendingPrompt() === null;
       if (ended || stale) {
         this.sessions.delete(id);
+        this.modelCheckedAt.delete(id);
         changed = true;
       }
     }

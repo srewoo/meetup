@@ -2,7 +2,9 @@ import type { ContractFailure, SessionView, Snapshot } from '../../shared/types'
 import { avatar, avatarFor } from '../avatar';
 import { h, iconButton } from '../dom';
 import { icons } from '../icons';
+import { words } from '../platform';
 import { helperLines } from './helpers';
+import { modelChip } from './modelChip';
 import { promptCard } from './prompt';
 import { setupCard } from './setup';
 import type { Actions, HeaderState } from './types';
@@ -38,7 +40,7 @@ export function quitConfirm(snap: Snapshot, a: Actions): HTMLElement {
     h('div', { class: 'btns' }, [
       h('button', { class: 'btn danger', text: 'Quit meetUp', label: 'Confirm quit meetUp', onClick: a.quit }),
       h('button', { class: 'btn', text: 'Cancel', label: 'Cancel quit', onClick: a.cancelQuit }),
-      h('button', { class: 'handoff', text: 'Just hide (⌃⌥M)', onClick: a.hide }),
+      h('button', { class: 'handoff', text: `Just hide (${words.shortcut})`, onClick: a.hide }),
     ]),
   ]);
 }
@@ -72,37 +74,48 @@ export function contractBanner(failures: readonly ContractFailure[], a: Actions)
   ]);
 }
 
+/**
+ * One agent. The whole card is clickable with a mouse, but for keyboard and
+ * screen-reader users the title is the "open" button, so the ↗ / ✕ buttons
+ * are siblings of it rather than buttons nested inside a button.
+ */
 function row(s: SessionView, a: Actions): HTMLElement {
-  const el = h('div', { class: `row ${s.phase}`, role: 'button', label: `${s.project} · ${s.title}`, onClick: () => a.open(s.id) }, [
+  const name = `${s.project} · ${s.title}`;
+  return h('div', { class: `row ${s.phase}`, onClick: () => a.open(s.id) }, [
     avatarFor(s),
     h('div', { class: 'body' }, [
-      h('div', { class: 'title', text: `${s.project} · ${s.title}` }),
+      h('div', { class: 'title-line' }, [
+        h('button', { class: 'title', text: name, label: `Open ${name}`, onClick: () => a.open(s.id) }),
+        modelChip(s.model),
+      ]),
       h('div', { class: `status ${s.statusHighlight ? 'hl' : ''}`, text: s.status }),
       ...progressBlock(s),
       helperLines(s),
       promptCard(s, a),
     ]),
     h('div', { class: 'side' }, [
-      s.canJump ? iconButton(icons.jump(), 'Jump to this agent', () => a.jump(s.id)) : null,
-      iconButton(icons.close(), 'Cross off this session', () => a.dismiss(s.id)),
+      s.canJump ? iconButton(icons.jump(), `Jump to ${name}`, () => a.jump(s.id)) : null,
+      iconButton(icons.close(), `Cross off ${name}`, () => a.dismiss(s.id)),
     ]),
   ]);
-  el.tabIndex = 0;
-  el.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') a.open(s.id);
-  });
-  return el;
 }
 
 export function listView(snap: Snapshot, state: HeaderState, a: Actions): HTMLElement[] {
   const out: HTMLElement[] = [header(snap, state, a)];
   if (state.confirmQuit) out.push(quitConfirm(snap, a));
-  if (!snap.serverOk) out.push(h('div', { class: 'banner', text: 'Port 47821 is busy — meetUp can’t hear agents. Quit the other copy and restart.' }));
+  if (!snap.serverOk) {
+    out.push(h('div', { class: 'banner', role: 'alert', text: `Ports ${snap.portRange} are all busy, so meetUp can’t hear agents. Free one (or set MEETUP_PORT) and restart meetUp.` }));
+  }
   const setup = setupCard(snap.hooks, a);
   if (setup) out.push(setup);
   const contract = contractBanner(snap.contract, a);
   if (contract) out.push(contract);
-  if (state.collapsed) return out;
+  if (state.collapsed) {
+    // Collapsed hides the list, but never a prompt that is waiting on the user.
+    const waiting = snap.sessions.filter((s) => s.pending);
+    if (waiting.length > 0) out.push(h('div', { class: 'list' }, waiting.map((s) => row(s, a))));
+    return out;
+  }
   if (snap.sessions.length === 0) {
     out.push(h('div', { class: 'empty' }, [avatar(0, 'ended'), h('span', { text: 'No agents running. Start Claude Code and they’ll show up here.' })]));
     return out;

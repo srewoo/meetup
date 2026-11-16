@@ -3,7 +3,8 @@
 // Uses the system Node that runs this script to execute hook.js.
 
 import { resolve } from 'node:path';
-import { HOLD_SECONDS } from '../shared/config';
+import { toBashPath } from '../main/gitBash';
+import { MAX_HOLD_SECONDS } from '../shared/config';
 import { loadSettings, saveSettings, SETTINGS_FILE } from '../shared/settingsFile';
 import { buildCommand, installHooks, uninstallHooks } from './settingsMerge';
 
@@ -14,8 +15,9 @@ function main(): void {
     process.exit(2);
   }
   const current = loadSettings();
-  const command = buildCommand({ exe: process.execPath, electron: false }, resolve(__dirname, '../hook/hook.js'));
-  const next = action === 'install' ? installHooks(current, command, HOLD_SECONDS) : uninstallHooks(current);
+  const slash = (p: string): string => (process.platform === 'win32' ? toBashPath(p) : p); // Git Bash on Windows
+  const command = buildCommand({ exe: slash(process.execPath), electron: false }, slash(resolve(__dirname, '../hook/hook.js')));
+  const next = action === 'install' ? installHooks(current, command, MAX_HOLD_SECONDS) : uninstallHooks(current);
   const backup = saveSettings(next);
   console.log(`meetUp hooks ${action === 'install' ? 'installed' : 'removed'} → ${SETTINGS_FILE}`);
   if (backup) console.log(`backup saved → ${backup}`);

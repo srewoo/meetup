@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { AUTH_HEADER, HOST, MAX_BODY_BYTES } from '../shared/config';
 import { envelopeSchema } from '../shared/hookEvent';
 import { log } from './logger';
@@ -16,7 +17,8 @@ export interface ServerDeps {
   readonly store: SessionStore;
   readonly broker: PromptBroker;
   readonly token: string;
-  readonly port: number;
+  /** Ports to try in order; the first free one is used. */
+  readonly ports: readonly number[];
 }
 
 class HttpError extends Error {
@@ -70,8 +72,31 @@ async function parseEnvelope(req: IncomingMessage) {
   return parsed.data;
 }
 
-export function startServer(deps: ServerDeps): Promise<Server> {
-  const allowedHosts = new Set([`${HOST}:${deps.port}`, `localhost:${deps.port}`]);
+/** Resolves false when the port is taken, so the caller can try the next one. */
+function listenOn(server: Server, port: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const onError = (err: NodeJS.ErrnoException): void => {
+      server.off('listening', onListening);
+      if (err.code === 'EADDRINUSE' || err.code === 'EACCES') resolve(false);
+      else reject(err);
+    };
+    const onListening = (): void => {
+      server.off('error', onError);
+      resolve(true);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, HOST);
+  });
+}
+
+/** The port a started server is bound to. */
+export function boundPort(server: Server): number {
+  return (server.address() as AddressInfo).port;
+}
+
+export async function startServer(deps: ServerDeps): Promise<Server> {
+  let allowedHosts = new Set<string>();
 
   const server = createServer((req, res) => {
     void handle(req, res).catch((err: unknown) => {
@@ -101,13 +126,14 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     throw new HttpError(404);
   }
 
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(deps.port, HOST, () => {
-      server.off('error', reject);
+  for (const port of deps.ports) {
+    if (await listenOn(server, port)) {
+      allowedHosts = new Set([`${HOST}:${port}`, `localhost:${port}`]);
       server.requestTimeout = 0; // /prompt intentionally long-polls
-      log.info('server listening', { host: HOST, port: deps.port });
-      resolve(server);
-    });
-  });
+      log.info('server listening', { host: HOST, port });
+      return server;
+    }
+    log.warn('port busy, trying next', { port });
+  }
+  throw new Error(`no free port in ${deps.ports[0]}–${deps.ports[deps.ports.length - 1]}`);
 }

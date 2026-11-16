@@ -1,9 +1,10 @@
 import { app } from 'electron';
 import { join } from 'node:path';
-import { HOLD_SECONDS } from '../shared/config';
+import { MAX_HOLD_SECONDS } from '../shared/config';
 import { loadSettings, saveSettings } from '../shared/settingsFile';
 import type { HooksState } from '../shared/types';
 import { buildCommand, hasAnyOurs, installHooks, isInstalled, uninstallHooks } from '../scripts/settingsMerge';
+import { hasGitBash, toBashPath } from './gitBash';
 import { log } from './logger';
 
 // In-app "Connect to Claude Code". The hook runs with meetUp's own binary in
@@ -12,9 +13,18 @@ import { log } from './logger';
 
 export type HookStatus = HooksState;
 
-/** A packaged app outside /Applications runs from a temporary path. */
+/** A packaged macOS app outside /Applications runs from a temporary path. */
 function needsMove(): boolean {
-  return app.isPackaged && !app.isInApplicationsFolder();
+  return process.platform === 'darwin' && app.isPackaged && !app.isInApplicationsFolder();
+}
+
+function needsGitBash(): boolean {
+  return process.platform === 'win32' && !hasGitBash();
+}
+
+/** Paths as Bash sees them: Claude Code runs hooks in Git Bash on Windows. */
+function forShell(p: string): string {
+  return process.platform === 'win32' ? toBashPath(p) : p;
 }
 
 function hookScriptPath(): string {
@@ -23,14 +33,15 @@ function hookScriptPath(): string {
 }
 
 export function expectedCommand(): string {
-  return buildCommand({ exe: process.execPath, electron: true }, hookScriptPath());
+  return buildCommand({ exe: forShell(process.execPath), electron: true }, forShell(hookScriptPath()));
 }
 
 export function hookStatus(): HookStatus {
   if (needsMove()) return 'needs-move';
   try {
     const settings = loadSettings();
-    if (isInstalled(settings, expectedCommand(), HOLD_SECONDS)) return 'connected';
+    if (isInstalled(settings, expectedCommand(), MAX_HOLD_SECONDS)) return 'connected';
+    if (needsGitBash()) return 'needs-git-bash';
     return hasAnyOurs(settings) ? 'outdated' : 'disconnected';
   } catch (err) {
     log.warn('cannot read Claude settings', { error: String(err) });
@@ -38,10 +49,12 @@ export function hookStatus(): HookStatus {
   }
 }
 
-export function connectHooks(): HookStatus {
+/** force: connect even though Git Bash wasn't found (it may be somewhere unusual). */
+export function connectHooks(force = false): HookStatus {
   if (needsMove()) return 'needs-move'; // never point hooks at a temporary path
+  if (needsGitBash() && !force) return 'needs-git-bash';
   try {
-    const backup = saveSettings(installHooks(loadSettings(), expectedCommand(), HOLD_SECONDS));
+    const backup = saveSettings(installHooks(loadSettings(), expectedCommand(), MAX_HOLD_SECONDS));
     log.info('hooks connected', { backup });
   } catch (err) {
     log.error('connect failed', { error: String(err) });

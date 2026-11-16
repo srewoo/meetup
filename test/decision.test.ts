@@ -43,3 +43,13 @@ describe('questionOutput', () => {
     expect(questionOutput({ resolution: 'answer', answers: {} }, 'not-an-object')).toBeNull();
   });
 });
+
+describe('serializeOutput', () => {
+  it('escapes every non-ASCII character but stays equal JSON', async () => {
+    const { serializeOutput } = await import('../src/hook/decision');
+    const out = { answers: { 'Which café?': 'Ünïcode ✓ 🚀' } };
+    const text = serializeOutput(out);
+    expect(text).toMatch(/^[\x20-\x7e]*$/);
+    expect(JSON.parse(text)).toEqual(out);
+  });
+});
