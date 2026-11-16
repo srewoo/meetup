@@ -1,0 +1,20 @@
+# Typecheck, lint, and test on every push and merge request.
+image: node:22
+
+stages: [verify]
+
+cache:
+  key: { files: [package-lock.json] }
+  paths: [.npm/]
+
+verify:
+  stage: verify
+  variables:
+    ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # tests never launch Electron
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+  script:
+    - npm run typecheck
+    - npm run lint
+    - npm test
+    - npm audit --audit-level=high

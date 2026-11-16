@@ -1,0 +1,138 @@
+import { randomUUID } from 'node:crypto';
+import { askQuestionInputSchema, type BrokerReply, type Envelope } from '../shared/hookEvent';
+import type { PendingPrompt, PromptResolution } from '../shared/types';
+import { clip, describeTool } from './describeTool';
+import type { SessionStore } from './sessionStore';
+
+// Holds blocking prompts — permissions, questions, and the "reply" box on a
+// finished agent — until the user decides in the widget, hands off to VS Code,
+// or the hold window expires. Every exit path clears the pending prompt from
+// the session so the UI never shows a stale one.
+
+interface Waiting {
+  readonly sessionId: string;
+  readonly kind: PendingPrompt['kind'];
+  readonly finish: (reply: BrokerReply) => void;
+}
+
+export interface BrokerOptions {
+  readonly holdMs: number;
+  readonly replyHoldMs: number;
+  /** Whether finished agents should wait for a reply (user preference). */
+  readonly replyEnabled: () => boolean;
+  /** Fired when a real decision (not a handoff) is sent back to the hook. */
+  readonly onDecision?: (sessionId: string, reply: BrokerReply) => void;
+}
+
+/** Which resolutions are valid for which prompt kind. */
+const VALID: Readonly<Record<PromptResolution['kind'], ReadonlySet<PendingPrompt['kind']>>> = {
+  allow: new Set(['permission']),
+  deny: new Set(['permission', 'question']),
+  answer: new Set(['question']),
+  reply: new Set(['reply']),
+  handoff: new Set(['permission', 'question', 'reply']),
+};
+
+export class PromptBroker {
+  private readonly waiting = new Map<string, Waiting>();
+  private readonly opts: BrokerOptions;
+
+  constructor(
+    private readonly store: SessionStore,
+    opts: BrokerOptions | number,
+  ) {
+    this.opts = typeof opts === 'number' ? { holdMs: opts, replyHoldMs: opts, replyEnabled: () => true } : opts;
+  }
+
+  /** Returns a promise that settles with the user's decision. */
+  request(envelope: Envelope, signal: AbortSignal): Promise<BrokerReply> {
+    const { payload } = envelope;
+    this.store.apply(envelope);
+    const prompt = this.buildPrompt(envelope);
+    if (!prompt) return Promise.resolve({ resolution: 'handoff' });
+
+    this.store.setPending(payload.session_id, prompt);
+
+    return new Promise<BrokerReply>((resolve) => {
+      let settled = false;
+      const finish = (reply: BrokerReply, statusAfter?: string): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.waiting.delete(prompt.id);
+        this.store.setPending(payload.session_id, null, statusAfter);
+        if (reply.resolution !== 'handoff') this.opts.onDecision?.(payload.session_id, reply);
+        resolve(reply);
+      };
+      const timedOut = prompt.kind === 'reply' ? undefined : 'Asked in VS Code';
+      const timer = setTimeout(() => finish({ resolution: 'handoff' }, timedOut), prompt.expiresAt - Date.now());
+      signal.addEventListener('abort', () => finish({ resolution: 'handoff' }), { once: true });
+      this.waiting.set(prompt.id, {
+        sessionId: payload.session_id,
+        kind: prompt.kind,
+        finish: (reply) => finish(reply, statusAfterReply(reply)),
+      });
+    });
+  }
+
+  resolve(sessionId: string, promptId: string, resolution: PromptResolution): boolean {
+    const w = this.waiting.get(promptId);
+    if (!w || w.sessionId !== sessionId || !VALID[resolution.kind].has(w.kind)) return false;
+    w.finish(toReply(resolution));
+    return true;
+  }
+
+  /** Releases every held prompt back to VS Code (used on app quit). */
+  releaseAll(): void {
+    for (const w of [...this.waiting.values()]) w.finish({ resolution: 'handoff' });
+  }
+
+  private buildPrompt(envelope: Envelope): PendingPrompt | null {
+    const { payload } = envelope;
+    const id = randomUUID();
+    const expiresAt = Date.now() + this.opts.holdMs;
+    if (payload.hook_event_name === 'PreToolUse' && payload.tool_name === 'AskUserQuestion') {
+      const parsed = askQuestionInputSchema.safeParse(payload.tool_input);
+      if (!parsed.success) return null; // unknown shape → let VS Code handle it
+      return { kind: 'question', id, questions: parsed.data.questions, expiresAt };
+    }
+    if (payload.hook_event_name === 'PermissionRequest') {
+      const toolName = payload.tool_name ?? 'tool';
+      const d = describeTool(toolName, payload.tool_input);
+      return { kind: 'permission', id, toolName, summary: d.detail || d.status, expiresAt };
+    }
+    if (payload.hook_event_name === 'Stop' && !payload.agent_id && this.opts.replyEnabled()) {
+      const lastMessage = clip(payload.last_assistant_message ?? '', 220);
+      return { kind: 'reply', id, lastMessage, expiresAt: Date.now() + this.opts.replyHoldMs };
+    }
+    return null;
+  }
+}
+
+function toReply(r: PromptResolution): BrokerReply {
+  switch (r.kind) {
+    case 'answer':
+      return { resolution: 'answer', answers: { ...r.answers } };
+    case 'deny':
+      return r.message?.trim() ? { resolution: 'deny', message: r.message.trim() } : { resolution: 'deny' };
+    case 'reply':
+      return { resolution: 'reply', message: r.text };
+    default:
+      return { resolution: r.kind };
+  }
+}
+
+function statusAfterReply(reply: BrokerReply): string | undefined {
+  switch (reply.resolution) {
+    case 'allow':
+      return 'Allowed ✓';
+    case 'deny':
+      return reply.message ? 'Denied ✕ · told Claude why' : 'Denied ✕';
+    case 'answer':
+      return 'Answered ✓';
+    case 'reply':
+      return 'Replied ✓';
+    default:
+      return undefined;
+  }
+}

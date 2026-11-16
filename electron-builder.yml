@@ -1,0 +1,57 @@
+# Packaging config: `npm run dist` → release/meetUp-<version>-arm64.dmg
+# Unsigned distribution: electron-builder's signing is disabled (identity: null)
+# and build/afterPack.cjs applies an ad-hoc signature instead, which Apple
+# Silicon requires for an app to launch at all.
+
+appId: com.meetup.agentwidget
+productName: meetUp
+copyright: Copyright © 2026
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - package.json
+  - "!dist/**/*.map"
+  - "!dist/scripts/**"
+
+# hook.js must sit outside app.asar: Claude Code runs it with the app binary
+# in Node mode (ELECTRON_RUN_AS_NODE=1), straight from Contents/Resources.
+extraResources:
+  - from: dist/hook/hook.js
+    to: hook/hook.js
+
+afterPack: build/afterPack.cjs
+
+# Package from the already-installed Electron instead of downloading it again
+# (GitHub release downloads are slow/unreliable on some networks).
+electronDist: node_modules/electron/dist
+electronVersion: 33.2.1
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  icon: build/icon.icns
+  category: public.app-category.developer-tools
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    LSUIElement: true # menu-bar utility: no Dock icon
+    NSHumanReadableCopyright: meetUp — internal tool
+    # Shown when ↗ first asks to select a Terminal / iTerm tab.
+    NSAppleEventsUsageDescription: meetUp switches to the Terminal tab where a Claude Code agent is running when you click ↗.
+
+dmg:
+  title: meetUp
+  contents:
+    - x: 140
+      y: 180
+    - x: 400
+      y: 180
+      type: link
+      path: /Applications
