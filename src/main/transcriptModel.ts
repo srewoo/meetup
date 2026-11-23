@@ -38,7 +38,8 @@ function modelOf(entry: unknown): string | null {
   return model;
 }
 
-export async function readLastModel(path: string): Promise<string | null> {
+/** Last TAIL_BYTES of a transcript, or null if the path isn't one. */
+export async function readTail(path: string): Promise<string | null> {
   if (!isTranscriptPath(path)) return null;
   const handle = await open(path, 'r');
   try {
@@ -46,8 +47,13 @@ export async function readLastModel(path: string): Promise<string | null> {
     const length = Math.min(size, TAIL_BYTES);
     const buf = Buffer.alloc(length);
     const { bytesRead } = await handle.read(buf, 0, length, size - length);
-    return lastModelFromJsonl(buf.subarray(0, bytesRead).toString('utf8'));
+    return buf.subarray(0, bytesRead).toString('utf8');
   } finally {
     await handle.close();
   }
+}
+
+export async function readLastModel(path: string): Promise<string | null> {
+  const tail = await readTail(path);
+  return tail === null ? null : lastModelFromJsonl(tail);
 }

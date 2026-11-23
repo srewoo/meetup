@@ -3,9 +3,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { AUTH_HEADER, HOST, MAX_BODY_BYTES } from '../shared/config';
 import { envelopeSchema } from '../shared/hookEvent';
+import { usageReportSchema } from '../shared/usage';
 import { log } from './logger';
 import type { PromptBroker } from './promptBroker';
 import type { SessionStore } from './sessionStore';
+import type { UsageStore } from './usageStore';
 
 // Local-only HTTP endpoint that hook.js talks to.
 // Security: binds 127.0.0.1 only; requires a per-install secret header (a
@@ -16,6 +18,8 @@ import type { SessionStore } from './sessionStore';
 export interface ServerDeps {
   readonly store: SessionStore;
   readonly broker: PromptBroker;
+  /** Plan usage limits relayed by statusline.js. */
+  readonly usage: UsageStore;
   readonly token: string;
   /** Ports to try in order; the first free one is used. */
   readonly ports: readonly number[];
@@ -59,15 +63,23 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(json);
 }
 
-async function parseEnvelope(req: IncomingMessage) {
+async function readJson(req: IncomingMessage): Promise<unknown> {
   const raw = await readBody(req);
-  let json: unknown;
   try {
-    json = JSON.parse(raw);
+    return JSON.parse(raw);
   } catch {
     throw new HttpError(400);
   }
-  const parsed = envelopeSchema.safeParse(json);
+}
+
+async function parseEnvelope(req: IncomingMessage) {
+  const parsed = envelopeSchema.safeParse(await readJson(req));
+  if (!parsed.success) throw new HttpError(400);
+  return parsed.data;
+}
+
+async function parseUsage(req: IncomingMessage) {
+  const parsed = usageReportSchema.safeParse(await readJson(req));
   if (!parsed.success) throw new HttpError(400);
   return parsed.data;
 }
@@ -114,6 +126,13 @@ export async function startServer(deps: ServerDeps): Promise<Server> {
 
     if (req.url === '/event') {
       deps.store.apply(await parseEnvelope(req));
+      return send(res, 200, { ok: true });
+    }
+    if (req.url === '/usage') {
+      const report = await parseUsage(req);
+      deps.usage.apply(report);
+      if (report.session_id && report.context) deps.store.setContext(report.session_id, report.context);
+      if (report.session_id && report.stats) deps.store.setStats(report.session_id, report.stats);
       return send(res, 200, { ok: true });
     }
     if (req.url === '/prompt') {

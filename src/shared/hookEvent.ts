@@ -22,7 +22,8 @@ export const hookPayloadSchema = z
     tool_use_id: z.string().max(200).optional(),
     message: shortText.optional(),
     notification_type: z.string().max(64).optional(),
-    reason: z.string().max(200).optional(),
+    // SessionEnd: why it ended. PermissionDenied: the classifier's reason (can be a sentence).
+    reason: z.string().max(2000).optional(),
     source: z.string().max(64).optional(),
     // Present on every event fired from inside a subagent, and on
     // SubagentStart / SubagentStop (verified against Claude Code 2.1.323).
@@ -35,6 +36,17 @@ export const hookPayloadSchema = z
     // not guaranteed (string or object), so it is never allowed to fail
     // validation; Session normalises it.
     model: z.unknown().optional(),
+    // Common to every event: default | plan | acceptEdits | auto | dontAsk | bypassPermissions.
+    permission_mode: z.string().max(64).optional(),
+    // StopFailure: a short code (rate_limit, billing_error, …). PostToolUseFailure:
+    // the full error text Claude saw ("Exit code 1\n…"), so it must not be capped
+    // like a code — a tight cap made the server reject most real failures.
+    error: shortText.optional(),
+    error_details: z.string().max(2000).optional(),
+    // PreCompact / PostCompact: "manual" or "auto".
+    trigger: z.string().max(32).optional(),
+    // PostModelSwitch: model id switched to (normalised like `model`).
+    to_model: z.unknown().optional(),
   })
   .passthrough();
 

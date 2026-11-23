@@ -30,6 +30,7 @@ interface Helper {
   agentType: string;
   status: string;
   phase: 'working' | 'done';
+  failed: boolean;
   steps: Step[];
   readonly order: number;
 }
@@ -71,7 +72,8 @@ export class HelperTracker {
       // "async_launched" = started in the background, NOT finished.
       if (str(response.status) === 'async_launched') return;
       helper.phase = 'done';
-      helper.status = p.hook_event_name === 'PostToolUseFailure' ? 'Failed' : 'Done';
+      helper.failed = p.hook_event_name === 'PostToolUseFailure';
+      helper.status = helper.failed ? 'Failed' : 'Done';
     }
   }
 
@@ -130,6 +132,7 @@ export class HelperTracker {
         agentType: h.agentType,
         status: h.status,
         phase: h.phase,
+        failed: h.failed,
         steps: h.steps,
         colorIndex: (parentColor + 1 + h.order) % 8,
       }));
@@ -147,6 +150,7 @@ export class HelperTracker {
       agentType: agentType || launch?.agentType || 'agent',
       status: 'Starting…',
       phase: 'working',
+      failed: false,
       steps: [],
       order: this.seq++,
     };

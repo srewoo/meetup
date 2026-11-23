@@ -28,6 +28,7 @@
   --danger-wash: rgba(255, 107, 107, 0.12);
   --danger-line: rgba(255, 107, 107, 0.45);
   --ok: #34c759;
+  --warn: #f5b83d;
   --chip-fallback: #a1a1aa;
   --chip-fable: #c4a5ff;
   --chip-opus: #f5a76c;
@@ -68,6 +69,7 @@
     --danger-wash: rgba(201, 42, 42, 0.09);
     --danger-line: rgba(201, 42, 42, 0.45);
     --ok: #1f8f45;
+    --warn: #c27a00;
     --chip-fallback: #5e5e66;
     --chip-fable: #6d3fe0;
     --chip-opus: #9c4208;
@@ -227,12 +229,6 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .terminal .out { color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Helpers (subagents) ──────────────────────────────── */
-.helpers { margin-top: 7px; padding-left: 7px; border-left: 1.5px solid var(--wash-2); display: flex; flex-direction: column; gap: 3px; }
-.helper { display: flex; align-items: center; gap: 6px; font-size: 10.5px; min-width: 0; }
-.helper .htype { font-weight: 650; color: var(--text-soft); flex: none; }
-.helper .hstatus { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.helper.done .htype { color: var(--muted); }
-.helper.more { color: var(--faint); padding-left: 24px; }
 .helper-section { border-top: 1px solid var(--line); padding: 8px 2px 4px; display: flex; flex-direction: column; gap: 8px; }
 .helper-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; }
 .helper-head .htype { font-weight: 700; flex: none; }
@@ -270,3 +266,33 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ── Usage footer (5-hour / weekly limits) ────────────── */
+.usage {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  padding: 6px 12px 7px; border-top: 1px solid var(--line);
+  font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.usage .u { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.usage .u b { color: var(--text-soft); font-weight: 650; }
+
+/* ── Ring gauge (usage footer + context meter) ─────────── */
+.ring { width: 14px; height: 14px; flex: none; }
+.ring .track { fill: none; stroke: var(--wash-3); stroke-width: 2.5; }
+.ring .arc { fill: none; stroke: var(--accent-text); stroke-width: 2.5; stroke-linecap: round; }
+.warn > .ring .arc { stroke: var(--warn); }
+.crit > .ring .arc { stroke: var(--danger); }
+
+/* ── Status row: status text + failure badge + context meter ── */
+.status-row { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 1px; }
+.status-row .status { flex: 1 1 auto; min-width: 0; margin-top: 0; }
+.ctx { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 10px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ctx .ring { width: 12px; height: 12px; }
+.ctx.crit { color: var(--danger); }
+.fail-badge {
+  flex: none; font-size: 10px; font-weight: 700; color: var(--danger);
+  background: var(--danger-wash); border: 1px solid var(--danger-line);
+  border-radius: 999px; padding: 0 6px; line-height: 15px;
+}
+.status.bad { color: var(--danger); font-weight: 600; }
+.helper-block.failed .htype { color: var(--danger); }

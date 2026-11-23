@@ -12,12 +12,16 @@ const api: MeetUpApi = {
     ipcRenderer.send('meetup:resolve', sessionId, promptId, resolution),
   dismissSession: (sessionId: string) => ipcRenderer.send('meetup:dismiss', sessionId),
   jumpToSession: (sessionId: string) => ipcRenderer.send('meetup:jump', sessionId),
+  openPr: (sessionId: string) => ipcRenderer.send('meetup:open-pr', sessionId),
   setContentHeight: (height: number) => ipcRenderer.send('meetup:height', height),
   hideWindow: () => ipcRenderer.send('meetup:hide'),
   connectHooks: (force?: boolean) => ipcRenderer.send('meetup:connect', force === true),
   platform: process.platform,
   clearContractWarning: () => ipcRenderer.send('meetup:clear-contract'),
   quitApp: () => ipcRenderer.send('meetup:quit'),
+  setTheme: (theme) => ipcRenderer.send('meetup:theme', theme),
+  setPinned: (sessionId, pinned) => ipcRenderer.send('meetup:pin', sessionId, pinned),
+  copyAllowRule: (sessionId, rule) => ipcRenderer.send('meetup:copy-rule', sessionId, rule),
 };
 
 contextBridge.exposeInMainWorld('meetup', api);

@@ -1,4 +1,4 @@
-import type { TaskItem } from '../shared/types';
+import type { Step, TaskItem } from '../shared/types';
 
 // Mirrors an agent's task list from its TodoWrite / TaskCreate / TaskUpdate
 // calls so the widget can show "3/5 Drafting".
@@ -28,6 +28,16 @@ export class TaskTracker {
     if (toolName === 'TaskCreate') return this.applyCreate(input);
     if (toolName === 'TaskUpdate') return this.applyUpdate(input);
     return false;
+  }
+
+  /** The task list as checklist steps (in-progress items read as their activeForm). */
+  asSteps(at: number): readonly Step[] {
+    return this.list().map((t) => ({
+      id: `task-${t.id}`,
+      label: t.status === 'in_progress' ? t.activeForm || t.subject : t.subject,
+      status: t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'running' : 'pending',
+      at,
+    }));
   }
 
   list(): readonly TaskItem[] {

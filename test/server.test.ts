@@ -10,6 +10,7 @@ import { boundPort, startServer } from '../src/main/server';
 import { writePort } from '../src/shared/portFile';
 import { createServer } from 'node:http';
 import { SessionStore } from '../src/main/sessionStore';
+import { UsageStore } from '../src/main/usageStore';
 
 const PORT = 47899;
 const TOKEN = 'a'.repeat(64);
@@ -18,6 +19,7 @@ const URL_BASE = `http://127.0.0.1:${PORT}`;
 let server: Server;
 let store: SessionStore;
 let broker: PromptBroker;
+let usage: UsageStore;
 let hookJs: string;
 let home: string;
 
@@ -43,8 +45,9 @@ function runHook(payload: unknown): Promise<string> {
 
 beforeAll(async () => {
   store = new SessionStore();
+  usage = new UsageStore();
   broker = new PromptBroker(store, 5_000);
-  server = await startServer({ store, broker, token: TOKEN, ports: [PORT] });
+  server = await startServer({ store, broker, usage, token: TOKEN, ports: [PORT] });
   home = mkdtempSync(join(tmpdir(), 'meetup-test-'));
   writeFileSync(join(home, 'token'), TOKEN);
   hookJs = join(home, 'hook.js');
@@ -121,7 +124,7 @@ describe('hook.js end-to-end', () => {
     const base = 47910;
     const squatter = createServer().listen(base, '127.0.0.1');
     await new Promise((r) => squatter.once('listening', r));
-    const s2 = await startServer({ store, broker, token: TOKEN, ports: [base, base + 1, base + 2] });
+    const s2 = await startServer({ store, broker, usage, token: TOKEN, ports: [base, base + 1, base + 2] });
     try {
       expect(boundPort(s2)).toBe(base + 1);
       const home2 = mkdtempSync(join(tmpdir(), 'meetup-test-'));
@@ -138,7 +141,7 @@ describe('hook.js end-to-end', () => {
   });
 
   it('gives up with a clear error when every port is busy', async () => {
-    await expect(startServer({ store, broker, token: TOKEN, ports: [PORT] })).rejects.toThrow(/no free port/);
+    await expect(startServer({ store, broker, usage, token: TOKEN, ports: [PORT] })).rejects.toThrow(/no free port/);
   });
 
   it('fails open on garbage stdin', async () => {

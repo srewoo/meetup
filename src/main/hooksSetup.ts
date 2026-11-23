@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { MAX_HOLD_SECONDS } from '../shared/config';
 import { loadSettings, saveSettings } from '../shared/settingsFile';
 import type { HooksState } from '../shared/types';
-import { buildCommand, hasAnyOurs, installHooks, isInstalled, uninstallHooks } from '../scripts/settingsMerge';
+import { buildCommand, hasAnyOurs, installHooks, isInstalled, uninstallHooks, type Runner, type Settings } from '../scripts/settingsMerge';
+import { hasStatusLineOurs, installStatusLine, isStatusLineInstalled, uninstallStatusLine } from '../scripts/statusLineMerge';
 import { hasGitBash, toBashPath } from './gitBash';
 import { log } from './logger';
 
@@ -27,22 +28,31 @@ function forShell(p: string): string {
   return process.platform === 'win32' ? toBashPath(p) : p;
 }
 
-function hookScriptPath(): string {
-  // Packaged: Contents/Resources/hook/hook.js (outside the asar archive).
-  return app.isPackaged ? join(process.resourcesPath, 'hook', 'hook.js') : join(app.getAppPath(), 'dist', 'hook', 'hook.js');
+function scriptPath(name: 'hook.js' | 'statusline.js'): string {
+  // Packaged: Contents/Resources/hook/<name> (outside the asar archive).
+  return forShell(app.isPackaged ? join(process.resourcesPath, 'hook', name) : join(app.getAppPath(), 'dist', 'hook', name));
+}
+
+function runner(): Runner {
+  return { exe: forShell(process.execPath), electron: true };
 }
 
 export function expectedCommand(): string {
-  return buildCommand({ exe: forShell(process.execPath), electron: true }, forShell(hookScriptPath()));
+  return buildCommand(runner(), scriptPath('hook.js'));
+}
+
+function install(settings: Settings): Settings {
+  return installStatusLine(installHooks(settings, expectedCommand(), MAX_HOLD_SECONDS), runner(), scriptPath('statusline.js'));
 }
 
 export function hookStatus(): HookStatus {
   if (needsMove()) return 'needs-move';
   try {
     const settings = loadSettings();
-    if (isInstalled(settings, expectedCommand(), MAX_HOLD_SECONDS)) return 'connected';
+    const hooksOk = isInstalled(settings, expectedCommand(), MAX_HOLD_SECONDS);
+    if (hooksOk && isStatusLineInstalled(settings, runner(), scriptPath('statusline.js'))) return 'connected';
     if (needsGitBash()) return 'needs-git-bash';
-    return hasAnyOurs(settings) ? 'outdated' : 'disconnected';
+    return hasAnyOurs(settings) || hasStatusLineOurs(settings) ? 'outdated' : 'disconnected';
   } catch (err) {
     log.warn('cannot read Claude settings', { error: String(err) });
     return 'error';
@@ -54,7 +64,7 @@ export function connectHooks(force = false): HookStatus {
   if (needsMove()) return 'needs-move'; // never point hooks at a temporary path
   if (needsGitBash() && !force) return 'needs-git-bash';
   try {
-    const backup = saveSettings(installHooks(loadSettings(), expectedCommand(), MAX_HOLD_SECONDS));
+    const backup = saveSettings(install(loadSettings()));
     log.info('hooks connected', { backup });
   } catch (err) {
     log.error('connect failed', { error: String(err) });
@@ -64,7 +74,7 @@ export function connectHooks(force = false): HookStatus {
 
 export function disconnectHooks(): HookStatus {
   try {
-    const backup = saveSettings(uninstallHooks(loadSettings()));
+    const backup = saveSettings(uninstallStatusLine(uninstallHooks(loadSettings())));
     log.info('hooks disconnected', { backup });
   } catch (err) {
     log.error('disconnect failed', { error: String(err) });

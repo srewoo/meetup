@@ -7,7 +7,7 @@ switching back to VS Code. It runs on Apple Silicon Macs (M1 or later) and on
 
 ## Install on a Mac (about a minute)
 
-1. Double-click **meetUp-0.1.0-arm64.dmg**, then drag **meetUp** onto **Applications**.
+1. Double-click **meetUp-0.2.0-arm64.dmg**, then drag **meetUp** onto **Applications**.
 2. Open **meetUp** from Applications. macOS blocks it the first time because it
    isn't from the App Store. To allow it:
    - **macOS 15 Sequoia or newer:** open **System Settings → Privacy & Security**,
@@ -24,7 +24,7 @@ switching back to VS Code. It runs on Apple Silicon Macs (M1 or later) and on
 
 1. Make sure **Git for Windows** is installed (git-scm.com). Claude Code needs it
    on Windows anyway, and meetUp's hooks run in its Git Bash.
-2. Double-click **meetUp-Setup-0.1.0.exe**. Windows shows *"Windows protected your
+2. Double-click **meetUp-Setup-0.2.0.exe**. Windows shows *"Windows protected your
    PC"* because the installer isn't signed: click **More info → Run anyway**.
    It installs just for you, so it doesn't ask for admin rights.
 3. meetUp starts, its icon appears in the notification area (click **^** next to
@@ -57,8 +57,9 @@ works normally.
 
 ## Uninstall
 
-Click **◉ meetUp → Disconnect from Claude Code**, quit meetUp, then drag it from
-Applications to the Trash.
+Click **◉ meetUp → Disconnect from Claude Code**, untick **Start at login**, quit
+meetUp, then drag it from Applications to the Trash. (If you forget to untick it,
+delete `~/Library/LaunchAgents/com.meetup.agentwidget.plist`.)
 
 On Windows: right-click the tray icon → **Disconnect from Claude Code**, quit
 meetUp, then uninstall it from **Settings → Apps → Installed apps**.

@@ -1,3 +1,8 @@
+import type { ContextView } from './contextWindow';
+import type { SessionStats } from './sessionStats';
+import type { Theme } from './theme';
+import type { UsageView } from './usage';
+
 // Shared view-model types. The main process owns the state; the renderer only
 // ever receives these read-only snapshots over IPC.
 
@@ -56,6 +61,9 @@ export type PendingPrompt =
       readonly expiresAt: number;
     };
 
+/** Non-default permission modes; the normal "ask me" mode has no badge. */
+export type PermissionMode = 'plan' | 'acceptEdits' | 'auto' | 'dontAsk' | 'bypassPermissions';
+
 export type SessionPhase = 'working' | 'waiting' | 'needs-you' | 'done' | 'ended';
 
 /** A subagent (Task/Agent tool) running inside a session. */
@@ -67,14 +75,29 @@ export interface HelperView {
   readonly agentType: string;
   readonly status: string;
   readonly phase: 'working' | 'done';
+  /** Finished with an error (its Agent call failed). */
+  readonly failed: boolean;
   readonly steps: readonly Step[];
   readonly colorIndex: number;
+}
+
+/** Tool calls the permission system refused, by the rule that would allow them. */
+export interface DenialView {
+  /** e.g. "Bash(npm run *)", "WebFetch(domain:example.com)", "Write". */
+  readonly rule: string;
+  readonly count: number;
+  readonly lastAt: number;
 }
 
 export interface SessionView {
   readonly id: string;
   readonly title: string;
+  /** Repository name (a worktree's parent repo, not the worktree folder). */
   readonly project: string;
+  /** Same as project; agents sharing it are grouped. */
+  readonly repo: string;
+  /** Worktree name, e.g. "ENGX-1897"; null for the main checkout. */
+  readonly worktree: string | null;
   readonly status: string;
   readonly statusHighlight: boolean;
   readonly phase: SessionPhase;
@@ -89,6 +112,22 @@ export interface SessionView {
   readonly canJump: boolean;
   /** Raw model id currently in use, e.g. "claude-opus-5-5"; null until known. */
   readonly model: string | null;
+  /** How full the context window is; null until known. */
+  readonly context: ContextView | null;
+  /** Tool calls that failed since the user's last prompt (helpers included). */
+  readonly failures: number;
+  /** null in the normal mode where Claude asks before acting. */
+  readonly permissionMode: PermissionMode | null;
+  /** Cost, lines, cache, PR… from the status line; null until one reports. */
+  readonly stats: SessionStats | null;
+  /** Epoch ms the agent started waiting on the user (needs-you / done / idle); null while working. */
+  readonly waitingSince: number | null;
+  /** Calls refused by don't-ask or auto mode this session. */
+  readonly blocked: number;
+  /** Most frequent refused calls, as allow rules (top 5). */
+  readonly denials: readonly DenialView[];
+  /** Notify once when this agent stops working. */
+  readonly pinned: boolean;
   readonly updatedAt: number;
 }
 
@@ -110,6 +149,10 @@ export interface Snapshot {
   readonly hooks: HooksState;
   /** Decisions Claude Code ignored this run (one per kind, latest). */
   readonly contract: readonly ContractFailure[];
+  /** Plan usage limits; null until a status line reports them. */
+  readonly usage: UsageView | null;
+  /** Saved appearance (the header button cycles it). */
+  readonly theme: Theme;
 }
 
 /** What the user decided for a pending prompt (sent renderer → main). */
@@ -129,6 +172,8 @@ export interface MeetUpApi {
   resolvePrompt(sessionId: string, promptId: string, resolution: PromptResolution): void;
   dismissSession(sessionId: string): void;
   jumpToSession(sessionId: string): void;
+  /** Open the session's pull request in the browser (main looks up the URL). */
+  openPr(sessionId: string): void;
   setContentHeight(height: number): void;
   hideWindow(): void;
   /** force: connect even if a prerequisite check (Git Bash) failed. */
@@ -137,6 +182,12 @@ export interface MeetUpApi {
   readonly platform: string;
   /** Clear the "Claude Code ignored meetUp" warning. */
   clearContractWarning(): void;
+  /** Save and apply the widget's appearance. */
+  setTheme(theme: Theme): void;
+  /** Notify once (system notification + chime) when this agent finishes. */
+  setPinned(sessionId: string, pinned: boolean): void;
+  /** Copy one of the session's suggested allow rules to the clipboard. */
+  copyAllowRule(sessionId: string, rule: string): void;
   /** Quit meetUp completely (held prompts are handed back to VS Code first). */
   quitApp(): void;
 }

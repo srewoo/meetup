@@ -1,7 +1,8 @@
-import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron';
+import { Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron';
 import { join } from 'node:path';
 import { HOLD_CHOICES, PORT, PORT_ATTEMPTS, REPLY_HOLD_SECONDS } from '../shared/config';
 import type { HookStatus } from './hooksSetup';
+import { THEME_NAMES, THEMES } from '../shared/theme';
 import type { Prefs, Theme, WidthChoice } from './prefs';
 
 // Menu-bar item (macOS) / notification-area icon (Windows): status, show/hide,
@@ -17,6 +18,8 @@ export interface TrayDeps {
   readonly prefs: () => Prefs;
   readonly setPrefs: (patch: Partial<Prefs>) => void;
   readonly resetPosition: () => void;
+  /** Packaged and (on macOS) running from /Applications. */
+  readonly canStartAtLogin: boolean;
 }
 
 const IS_MAC = process.platform === 'darwin';
@@ -46,11 +49,7 @@ function radio<T>(label: string, value: T, current: T, set: (v: T) => void): Men
 
 function prefsItems(deps: TrayDeps): MenuItemConstructorOptions[] {
   const p = deps.prefs();
-  const themes: readonly [Theme, string][] = [
-    ['system', 'Match system'],
-    ['light', 'Light'],
-    ['dark', 'Dark'],
-  ];
+  const themes = THEMES.map((t): readonly [Theme, string] => [t, THEME_NAMES[t]]);
   const widths: readonly [WidthChoice, string][] = [
     ['compact', 'Compact'],
     ['comfortable', 'Comfortable'],
@@ -103,9 +102,9 @@ export function createTray(deps: TrayDeps): Tray {
       {
         label: 'Start at login',
         type: 'checkbox',
-        enabled: app.isPackaged,
-        checked: app.getLoginItemSettings().openAtLogin,
-        click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
+        enabled: deps.canStartAtLogin,
+        checked: deps.canStartAtLogin && deps.prefs().openAtLogin,
+        click: (item) => deps.setPrefs({ openAtLogin: item.checked }),
       },
       { type: 'separator' },
       { label: 'Quit meetUp', role: 'quit' },

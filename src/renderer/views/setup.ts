@@ -17,7 +17,7 @@ interface Copy {
 const COPY: Readonly<Record<Exclude<HooksState, 'connected'>, Copy>> = {
   disconnected: {
     title: 'Connect meetUp to Claude Code',
-    body: `Adds meetUp hooks to ${words.settingsFile} (a backup is saved first) and starts meetUp at login. Disconnect anytime from ${words.trayItem}.`,
+    body: `Adds meetUp hooks to ${words.settingsFile} (a backup is saved first) and starts meetUp at login. Your status line keeps working; meetUp only reads its usage limits. Disconnect anytime from ${words.trayItem}.`,
     button: 'Connect',
   },
   'needs-git-bash': {
@@ -28,7 +28,7 @@ const COPY: Readonly<Record<Exclude<HooksState, 'connected'>, Copy>> = {
   },
   outdated: {
     title: 'Reconnect meetUp',
-    body: 'Your Claude Code hooks point to an older copy or version of meetUp. Reconnect to update them.',
+    body: 'Your Claude Code hooks point to an older copy or version of meetUp. Reconnect to update them and show your usage limits. Your status line keeps working.',
     button: 'Reconnect',
   },
   'needs-move': {

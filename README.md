@@ -35,9 +35,13 @@ the new hooks. Remove everything with `npm run hooks:uninstall`.
 | Approve a permission | **Allow** / **Deny** on the row |
 | Answer a question | Click an option (multi-select → **Submit**) |
 | Let VS Code handle it instead | **Answer in VS Code · Ns** |
-| Jump to the agent's window | ↗ |
+| Jump to the agent's window | ↗ (Terminal / iTerm: the exact tab) |
+| Get told when a long run finishes | 🔔 on a working agent: one notification + chime (even when muted) |
+| Fix an agent that keeps getting refused | Open it → **Blocked by permissions** → **Copy** the allow rule |
+| Open / close a repo's group, or the idle ones | Click the group header, or **Earlier** |
 | Cross off a finished session | ✕ |
 | Show / hide the widget | `Ctrl+Option+M` (Windows: `Ctrl+Alt+M`), or the **◉ meetUp** menu-bar item / tray icon |
+| Switch light / dark | ☀/☾ button next to mute (cycles Match system → Light → Dark) |
 | Change wait time, theme, width | ◉ menu → **Wait in widget…**, **Appearance**, **Width** |
 | Put the widget back in the corner | ◉ menu → **Move widget back to the corner** |
 
@@ -55,9 +59,43 @@ Claude Code ──hook──▶ dist/hook/hook.js ──HTTP 127.0.0.1:<port>─
 ```
 
 - **Events** (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
-  `PostToolUseFailure`, `Notification`, `Stop`, `SessionEnd`): fire-and-forget,
-  800 ms max. They build the title, status line, step list, task progress
-  (`TaskCreate`/`TaskUpdate`, or legacy `TodoWrite`) and the last terminal command.
+  `PostToolUseFailure`, `Notification`, `Stop`, `StopFailure`, `PreCompact`, `PostCompact`,
+  `PermissionDenied`, `PostModelSwitch`, `SessionEnd`): fire-and-forget, 800 ms max, and they
+  print nothing (Claude Code feeds `PreCompact` / `PostModelSwitch` stdout back into the session).
+  They build the title, status line, step list, task progress (`TaskCreate`/`TaskUpdate`, or
+  legacy `TodoWrite`) and the last terminal command, and they also surface:
+  - a turn that died on an API error (`Stopped · rate limit hit`, `billing problem`, …) as *needs you*;
+  - compaction (`Compacting context…`, then the context ring resets);
+  - auto-mode denials as a red `Blocked:` step;
+  - MCP input requests, `agent_needs_input`, quota auto-resume and sign-in problems;
+  - why a session started (`Resumed`, `Forked`, …) or ended (`Logged out`, `/clear`, …).
+- **Permission-mode badge** (from `permission_mode` on every hook): `Plan`, `No asks`, `Auto-edit`,
+  `Auto` (amber) or `Bypass` (red), so you can see which agents act without asking. None in the normal mode.
+- **Status-line data** never reaches hooks. Connect wraps your `statusLine`: `dist/hook/statusline.js`
+  runs your original command with the same input (your terminal looks the same) and sends meetUp
+  only what it shows (paths, cwd and the transcript are never sent):
+  - **Usage limits** for the footer rings (amber ≥ 75%, red ≥ 90%): 5-hour, weekly and, on
+    API / Enterprise plans, the spend cap. The footer stays hidden on plans that report none.
+  - **Per agent:** cost, lines added/removed, a **prompt-cache countdown** on idle agents
+    (`cache 4m`: reply before it reaches *cold* and the next message costs much less), a
+    `PR #N` chip that opens the pull request, the `/rename` name as the title, and ⚡ for fast mode.
+    The detail screen adds time, effort, thinking, worktree and agent name.
+  These need a session that runs a status line; sessions without one simply don't show them.
+  Disconnect restores the original exactly.
+- **On each agent row:** a context ring (amber ≥ 70%, red ≥ 90%) and a red `✕ N` badge for tool
+  calls that failed since your last message (subagents included). Context comes from the status
+  line when the session has one (exact), otherwise from the transcript's last token counts with the
+  model's window size learned from any status line (else 200k / 1M for `[1m]`), marked `~` in the tooltip.
+  Subagents show only on an agent's detail screen; a failed one is red there and in "· N failed".
+- **List order:** whoever needs you first, then finished agents by how long they've waited (a
+  `12m` timer, amber after 5 min, red after 30), then idle, working and ended. Agents in the same
+  repo (Claude Code worktrees under `.claude/worktrees/` included) share a collapsible group that
+  sits where its most urgent agent would; a closed group still shows anyone waiting on you.
+  Agents idle for over an hour move to a collapsed **Earlier** section.
+- **Blocked calls** (`⊘ N`): don't-ask mode refuses a call silently (it fires `PreToolUse` and then
+  nothing), so a don't-ask call with no result when its turn or subagent stops counts as refused;
+  auto-mode refusals come from `PermissionDenied`. The detail screen lists them as allow rules,
+  e.g. `Bash(npm run *)`, with a Copy button.
 - **Permissions** (`PermissionRequest`) and **questions** (`PreToolUse` on
   `AskUserQuestion`) are *held*: hook.js long-polls `/prompt` until you decide.
   The reply becomes the documented hook output (`decision.behavior`, or
@@ -132,7 +170,20 @@ The reply box on finished agents (**Keep finished agents open for a reply**) is
 VS Code for up to 15 s.
 
 Preferences live in `~/.meetup/prefs.json`: wait time, reply box, theme
-(system / light / dark), width (compact / comfortable / wide), and window position.
+(system / light / dark), width (compact / comfortable / wide), window position, and start at login.
+
+### Start at login
+
+On by default (◉ menu → **Start at login**). On macOS meetUp installs a LaunchAgent,
+`~/Library/LaunchAgents/com.meetup.agentwidget.plist`, rather than a login item: launchd starts
+it at login and restarts it if it crashes, while **Quit** keeps it quit. It is re-checked on
+every launch, and only an app in `/Applications` registers itself.
+
+On Windows it is a `meetUp` value under `HKCU\…\CurrentVersion\Run` that starts
+`meetUp.exe --supervise`. That hands off to a small supervisor (`src/supervisor`, the app binary in
+Node mode, like the hooks) which starts the widget and restarts it after a crash; **Quit** ends
+both. After 5 crashes in 10 minutes it stops trying and logs why to `~/.meetup/logs`. Uninstalling
+removes the value; upgrading keeps it.
 
 ## Known limits
 
@@ -140,7 +191,8 @@ Preferences live in `~/.meetup/prefs.json`: wait time, reply box, theme
   numbering). If a session was already running before the hooks were installed,
   its early tasks are unknown.
 - "Jump" focuses the right VS Code window by folder; it can't pick a specific
-  editor tab inside that window. On Windows it works for VS Code-family
+  editor tab inside that window. The Claude desktop app has no documented link to one
+  session, so ↗ brings the app to the front. On Windows it works for VS Code-family
   editors only. There's no way to target a Windows Terminal tab, so ↗ is hidden there.
 - Every tool call runs a short Node process for the hook (~40–80 ms).
 
@@ -163,7 +215,8 @@ npm run dist:win  # → release/meetUp-Setup-<version>.exe     (Windows x64)
 - Unsigned: SmartScreen shows "Windows protected your PC" → **More info → Run anyway**.
 - Built on a Mac, `meetUp.exe` keeps Electron's default icon because editing it
   needs Wine. Building on Windows with `win.signAndEditExecutable: true` fixes that.
-- Uninstall: **Disconnect** first, then remove meetUp from *Settings → Apps*.
+- Uninstall: **Disconnect** first, then remove meetUp from *Settings → Apps*. The uninstaller
+  also removes the start-at-login entry.
   If you forget, the leftover hooks fail open and do nothing.
 
 ### macOS

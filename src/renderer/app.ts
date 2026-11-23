@@ -1,8 +1,11 @@
+import { nextTheme } from '../shared/theme';
 import type { MeetUpApi, SessionPhase, Snapshot } from '../shared/types';
 import { installOverflowTooltips } from './overflowTooltip';
 import { chime } from './sound';
 import { detailView } from './views/detail';
+import { cacheShort, waitingLevel, waitingShort } from './views/format';
 import { listView } from './views/list';
+import { usageFooter } from './views/usage';
 import type { Actions } from './views/types';
 
 // Renderer controller: holds UI-only state, re-renders on every snapshot,
@@ -19,15 +22,20 @@ const root = document.getElementById('root') as HTMLElement;
 
 type View = { readonly mode: 'list' } | { readonly mode: 'detail'; readonly id: string };
 
-let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [] };
+let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [], usage: null, theme: 'system' };
 let view: View = { mode: 'list' };
 let collapsed = false;
 let confirmQuit = false;
 let muted = readMuted();
+/** Repo groups the user closed, and whether "Earlier" is open. UI-only state. */
+const closedGroups = new Set<string>();
+let showEarlier = false;
 const selections = new Map<string, Map<string, Set<string>>>();
 /** Typed text per input, keyed "promptId|field". Survives re-renders. */
 const drafts = new Map<string, string>();
 const lastPhase = new Map<string, SessionPhase>();
+/** Pinned in the previous snapshot: main unpins as it notifies, so remember it here. */
+const wasPinned = new Set<string>();
 
 function readMuted(): boolean {
   try {
@@ -55,6 +63,7 @@ function selectionFor(promptId: string, question: string): Set<string> {
 
 const actions: Actions = {
   open: (id) => ((view = { mode: 'detail', id }), render()),
+  openPr: (id) => api.openPr(id),
   back: () => ((view = { mode: 'list' }), render()),
   resolve: (sessionId, promptId, resolution) => {
     api.resolvePrompt(sessionId, promptId, resolution);
@@ -72,6 +81,8 @@ const actions: Actions = {
   jump: (id) => api.jumpToSession(id),
   toggleCollapsed: () => ((collapsed = !collapsed), render()),
   toggleMuted: () => ((muted = !muted), writeMuted(muted), render()),
+  // Main saves it, applies it, and pushes a snapshot with the new theme.
+  cycleTheme: () => api.setTheme(nextTheme(snap.theme)),
   hide: () => api.hideWindow(),
   connect: (force) => api.connectHooks(force),
   clearContractWarning: () => api.clearContractWarning(),
@@ -83,6 +94,13 @@ const actions: Actions = {
   },
   cancelQuit: () => ((confirmQuit = false), render()),
   quit: () => api.quitApp(),
+  toggleGroup: (key) => {
+    if (!closedGroups.delete(key)) closedGroups.add(key);
+    render();
+  },
+  toggleEarlier: () => ((showEarlier = !showEarlier), render()),
+  togglePin: (id, pinned) => api.setPinned(id, pinned),
+  copyRule: (id, rule) => api.copyAllowRule(id, rule),
   selection: (promptId, question) => selectionFor(promptId, question),
   toggleSelection: (promptId, question, label, multi) => {
     const set = selectionFor(promptId, question);
@@ -98,15 +116,20 @@ const actions: Actions = {
 function playTransitions(next: Snapshot): void {
   let attention = false;
   let done = false;
+  let pinnedFinished = false;
   for (const s of next.sessions) {
     const prev = lastPhase.get(s.id);
     if (prev !== undefined && prev !== s.phase) {
       if (s.phase === 'needs-you') attention = true;
       if (s.phase === 'done') done = true;
+      if (prev === 'working' && wasPinned.has(s.id)) pinnedFinished = true;
     }
     lastPhase.set(s.id, s.phase);
   }
-  if (!muted && attention) chime('attention');
+  wasPinned.clear();
+  for (const s of next.sessions) if (s.pinned) wasPinned.add(s.id);
+  // The user asked to hear about a pinned agent, so it chimes even when muted.
+  if (pinnedFinished || (!muted && attention)) chime('attention');
   else if (!muted && done) chime('done');
 }
 
@@ -150,12 +173,13 @@ function render(): void {
   const prevScroll = root.querySelector<HTMLElement>('.scroll')?.scrollTop ?? 0;
   const active = view.mode === 'detail' ? snap.sessions.find((s) => s.id === (view as { id: string }).id) : undefined;
   if (view.mode === 'detail' && !active) view = { mode: 'list' };
-  const [head, ...rest] = active ? detailView(active, actions) : listView(snap, { collapsed, muted, confirmQuit }, actions);
-  // Header stays fixed; everything below it scrolls when taller than the window.
+  const [head, ...rest] = active ? detailView(active, actions) : listView(snap, { collapsed, muted, confirmQuit, closedGroups, showEarlier }, actions);
+  // Header and usage footer stay fixed; everything between them scrolls.
   const scroll = document.createElement('div');
   scroll.className = 'scroll';
   scroll.append(...rest);
-  root.replaceChildren(...(head ? [head] : []), scroll);
+  const footer = usageFooter(snap.usage);
+  root.replaceChildren(...(head ? [head] : []), scroll, ...(footer ? [footer] : []));
   // Re-renders happen several times a second: keep the user's place, but
   // start at the top when they switch between the list and an agent.
   const screen = active ? `detail:${active.id}` : 'list';
@@ -203,7 +227,26 @@ setInterval(() => {
     const left = Math.max(0, Math.ceil((Number(btn.dataset.expires) - Date.now()) / 1000));
     btn.textContent = `${btn.dataset.label ?? ''} · ${left}s`;
   });
+  root.querySelectorAll<HTMLElement>('[data-since]').forEach((el) => {
+    const since = Number(el.dataset.since);
+    const text = waitingShort(since, Date.now());
+    el.hidden = text === null;
+    el.textContent = text ?? '';
+    el.className = `wait ${waitingLevel(since, Date.now())}`.trim();
+  });
+  root.querySelectorAll<HTMLElement>('[data-cache-expires]').forEach((el) => {
+    const text = cacheShort(Number(el.dataset.cacheExpires), true, Date.now());
+    el.textContent = text;
+    el.classList.toggle('cold', text === 'cache cold');
+    el.classList.toggle('warm', text !== 'cache cold');
+  });
 }, 1000);
+
+// Agents drift into "Earlier" with time alone, not on a snapshot: re-lay the list
+// each minute (render keeps focus, caret and scroll).
+setInterval(() => {
+  if (view.mode === 'list' && !document.hidden) render();
+}, 60_000);
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && confirmQuit) actions.cancelQuit();

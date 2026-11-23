@@ -1,11 +1,14 @@
-import { app, globalShortcut, nativeTheme, powerMonitor, type BrowserWindow, type Tray } from 'electron';
+import { app, globalShortcut, nativeTheme, Notification, powerMonitor, type BrowserWindow, type Tray } from 'electron';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { AWAY_AFTER_SECONDS, CONFIG_DIR, PORT, PORT_ATTEMPTS, REPLY_HOLD_SECONDS } from '../shared/config';
 import { clearPort, portCandidates, writePort } from '../shared/portFile';
-import { loadPrefs, savePrefs, WIDTHS, type Prefs } from './prefs';
-import type { ContractFailure, HooksState, Snapshot } from '../shared/types';
+import { loadPrefs, savePrefs, WIDTHS, type Prefs, type Theme } from './prefs';
+import type { ContractFailure, HooksState, SessionView, Snapshot } from '../shared/types';
 import { ContractWatch } from './contractWatch';
+import { finishMessage, FinishWatch } from './finishWatch';
+import { setOpenAtLogin, SUPERVISE_FLAG } from './loginItem';
+import { startSupervisor } from './supervise';
 import { createFileSink } from './logFile';
 import { ensureInApplications } from './appLocation';
 import { connectHooks, disconnectHooks, hookStatus } from './hooksSetup';
@@ -14,6 +17,7 @@ import { addLogSink, log } from './logger';
 import { PromptBroker } from './promptBroker';
 import { boundPort, startServer } from './server';
 import { SessionStore } from './sessionStore';
+import { UsageStore } from './usageStore';
 import { ensureToken } from './token';
 import { createTray } from './tray';
 import { createWidgetWindow, resetPosition, setWidth } from './window';
@@ -47,6 +51,17 @@ function isWatching(win: BrowserWindow): boolean {
   return !win.isDestroyed() && win.isVisible() && powerMonitor.getSystemIdleTime() < AWAY_AFTER_SECONDS;
 }
 
+/** A pinned agent stopped working: tell the user once, then unpin. */
+function notifyFinished(win: BrowserWindow, store: SessionStore, v: SessionView): void {
+  store.setPinned(v.id, false);
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ ...finishMessage(v), silent: false });
+  n.on('click', () => {
+    if (!win.isDestroyed()) win.showInactive();
+  });
+  n.show();
+}
+
 async function boot(): Promise<void> {
   if (process.platform === 'darwin' && ensureInApplications()) return; // relaunching from /Applications
   app.dock?.hide(); // a utility widget, not a Dock app
@@ -55,6 +70,7 @@ async function boot(): Promise<void> {
 
   const token = ensureToken();
   const store = new SessionStore();
+  const usage = new UsageStore();
   let prefs = loadPrefs();
   nativeTheme.themeSource = prefs.theme;
   const updatePrefs = (patch: Partial<Prefs>): void => {
@@ -87,7 +103,7 @@ async function boot(): Promise<void> {
   let hooks: HooksState = hookStatus();
 
   try {
-    server = await startServer({ store, broker, token, ports: portCandidates() });
+    server = await startServer({ store, broker, usage, token, ports: portCandidates() });
     writePort(boundPort(server)); // hook.js reads this to find us
   } catch (err) {
     log.error('server failed to start', { firstPort: PORT, attempts: PORT_ATTEMPTS, error: String(err) });
@@ -100,7 +116,7 @@ async function boot(): Promise<void> {
     pushTimer = setTimeout(() => {
       pushTimer = null;
       if (win.isDestroyed()) return;
-      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract };
+      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme };
       win.webContents.send(CHANNELS.snapshot, snap);
     }, PUSH_THROTTLE_MS);
   };
@@ -110,10 +126,22 @@ async function boot(): Promise<void> {
   };
   const connect = (force = false): void => {
     refreshHooks(connectHooks(force));
-    if (app.isPackaged && hooks === 'connected') app.setLoginItemSettings({ openAtLogin: true });
+  };
+  setOpenAtLogin(prefs.openAtLogin); // re-asserted every launch: survives app moves and updates
+
+  /** Tray menu and header button both land here, so they always agree. */
+  const setTheme = (theme: Theme): void => {
+    updatePrefs({ theme });
+    nativeTheme.themeSource = theme;
+    push();
   };
 
   store.onChange(push);
+  const finishes = new FinishWatch();
+  store.onChange(() => {
+    if (store.hasPinned()) for (const v of finishes.check(store.views())) notifyFinished(win, store, v);
+  });
+  usage.onChange(push);
   win.webContents.on('did-finish-load', push);
   registerIpc(win, store, broker, {
     connect,
@@ -121,6 +149,7 @@ async function boot(): Promise<void> {
       contract = [];
       push();
     },
+    setTheme,
   });
 
   tray = createTray({
@@ -134,15 +163,17 @@ async function boot(): Promise<void> {
     disconnect: () => refreshHooks(disconnectHooks()),
     prefs: () => prefs,
     setPrefs: (patch) => {
+      if (patch.theme) setTheme(patch.theme);
       updatePrefs(patch);
-      if (patch.theme) nativeTheme.themeSource = patch.theme;
       if (patch.width) setWidth(win, WIDTHS[patch.width]);
+      if (patch.openAtLogin !== undefined) setOpenAtLogin(patch.openAtLogin);
     },
     resetPosition: () => {
       resetPosition(win);
       updatePrefs({ position: null });
     },
     toggle: () => toggle(win),
+    canStartAtLogin: app.isPackaged && (process.platform !== 'darwin' || app.isInApplicationsFolder()),
   });
   globalShortcut.register(TOGGLE_SHORTCUT, () => toggle(win));
 
@@ -151,6 +182,7 @@ async function boot(): Promise<void> {
   app.on('before-quit', () => {
     log.info('quitting');
     clearInterval(pruner);
+    usage.dispose();
     watch.dispose();
     broker.releaseAll(); // hand every held prompt back to VS Code
     server?.close();
@@ -160,7 +192,12 @@ async function boot(): Promise<void> {
   });
 }
 
-if (!app.requestSingleInstanceLock()) {
+/** Windows login launch: the supervisor starts (and restarts) the widget itself. */
+const handedToSupervisor = process.platform === 'win32' && app.isPackaged && process.argv.includes(SUPERVISE_FLAG) && startSupervisor();
+
+if (handedToSupervisor) {
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('window-all-closed', () => app.quit());

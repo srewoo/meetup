@@ -32,6 +32,11 @@ export function hookPlan(holdSeconds: number): readonly { event: string; matcher
     { event: 'SubagentStart', timeout: 5 },
     { event: 'SubagentStop', timeout: 5 },
     { event: 'Stop', timeout: blocking }, // may hold for a reply typed in the widget
+    { event: 'StopFailure', timeout: 5 }, // turn ended on an API error
+    { event: 'PreCompact', timeout: 5 },
+    { event: 'PostCompact', timeout: 5 },
+    { event: 'PermissionDenied', matcher: '*', timeout: 5 }, // auto mode blocked a tool
+    { event: 'PostModelSwitch', timeout: 5 },
     { event: 'SessionEnd', timeout: 2 },
   ];
 }
@@ -49,9 +54,18 @@ export interface Runner {
  * Code never sees a broken hook.
  */
 export function buildCommand(runner: Runner, hookScript: string): string {
-  const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+  return `${runnerPrefix(runner, hookScript)} 2>/dev/null || true ${MARKER}`;
+}
+
+/** Single-quotes a value for POSIX sh. */
+export function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** `[ELECTRON_RUN_AS_NODE=1 ]'<exe>' '<script>'`, the start of every meetUp command. */
+export function runnerPrefix(runner: Runner, script: string): string {
   const env = runner.electron ? 'ELECTRON_RUN_AS_NODE=1 ' : '';
-  return `${env}${q(runner.exe)} ${q(hookScript)} 2>/dev/null || true ${MARKER}`;
+  return `${env}${shellQuote(runner.exe)} ${shellQuote(script)}`;
 }
 
 function isOurs(h: HookCommand): boolean {

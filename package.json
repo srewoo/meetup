@@ -1,36 +1,12 @@
 {
   "name": "meetup",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Floating widget (macOS and Windows) that shows every running Claude Code agent, its steps, and lets you approve permissions without switching windows.",
   "private": true,
   "main": "dist/main/main.js",
   "type": "commonjs",
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "start": "npm run build && electron .",
-    "dev": "npm run build && electron . --dev",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint .",
-    "test": "vitest run",
-    "hooks:install": "npm run build && node dist/scripts/hooks-install.js install",
-    "hooks:uninstall": "npm run build && node dist/scripts/hooks-install.js uninstall",
-    "dist:mac": "npm run build && electron-builder --mac -c.electronDist=node_modules/electron/dist",
-    "dist:win": "npm run build && electron-builder --win --x64"
-  },
   "dependencies": {
     "zod": "3.23.8"
-  },
-  "devDependencies": {
-    "@eslint/js": "9.15.0",
-    "@types/node": "22.10.2",
-    "electron": "33.2.1",
-    "electron-builder": "25.1.8",
-    "esbuild": "0.24.0",
-    "eslint": "9.15.0",
-    "globals": "15.12.0",
-    "typescript": "5.6.3",
-    "typescript-eslint": "8.15.0",
-    "vitest": "2.1.8"
   },
   "author": "meetUp"
 }

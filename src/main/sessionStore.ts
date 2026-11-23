@@ -1,6 +1,10 @@
+import { defaultWindow } from '../shared/contextWindow';
 import type { Envelope, HookPayload, HostInfo } from '../shared/hookEvent';
+import { compareSessions } from '../shared/listLayout';
+import { toStats, type SessionStatsReport } from '../shared/sessionStats';
 import type { ContractKind, PendingPrompt, SessionView } from '../shared/types';
 import { Session } from './session';
+import { readLastContextTokens } from './transcriptContext';
 import { readLastModel } from './transcriptModel';
 import { readFirstPrompt } from './transcriptTitle';
 
@@ -18,6 +22,16 @@ const MODEL_REFRESH_MS = 10_000;
 const MODEL_EVENTS: ReadonlySet<string> = new Set(['SessionStart', 'UserPromptSubmit', 'Stop', 'PostToolUse']);
 
 type Reader = (path: string) => Promise<string | null>;
+type CountReader = (path: string) => Promise<number | null>;
+
+/** Context-window sizes Claude Code reported, per model (bounded). */
+const MAX_KNOWN_WINDOWS = 20;
+
+export interface ContextReport {
+  readonly used_percentage: number;
+  readonly window_size: number;
+  readonly model?: string | undefined;
+}
 
 export class SessionStore {
   private readonly sessions = new Map<string, Session>();
@@ -25,11 +39,13 @@ export class SessionStore {
   private readonly eventListeners = new Set<(payload: HookPayload) => void>();
   private readonly titleLookups = new Set<string>();
   private readonly modelCheckedAt = new Map<string, number>();
+  private readonly windows = new Map<string, number>();
 
   constructor(
     private readonly titleReader: Reader = readFirstPrompt,
     private readonly modelReader: Reader = readLastModel,
     private readonly now: () => number = Date.now,
+    private readonly contextReader: CountReader = readLastContextTokens,
   ) {}
 
   onChange(listener: () => void): () => void {
@@ -68,6 +84,35 @@ export class SessionStore {
         if (model && this.sessions.get(session.id) === session && session.setModel(model)) this.emit();
       })
       .catch(() => undefined);
+    void this.contextReader(transcriptPath)
+      .then((tokens) => {
+        if (tokens === null || this.sessions.get(session.id) !== session) return;
+        const model = session.currentModel();
+        const window = (model ? this.windows.get(model) : undefined) ?? defaultWindow(model);
+        if (session.setContextTokens(tokens, window)) this.emit();
+      })
+      .catch(() => undefined);
+  }
+
+  /** Exact context fill from a status line. Never creates a session. */
+  setContext(sessionId: string, report: ContextReport): void {
+    if (report.model) {
+      if (!this.windows.has(report.model) && this.windows.size >= MAX_KNOWN_WINDOWS) this.windows.clear();
+      this.windows.set(report.model, report.window_size);
+    }
+    const s = this.sessions.get(sessionId);
+    if (s?.setContextPercent(report.used_percentage, report.window_size)) this.emit();
+  }
+
+  /** Cost, cache, PR… from a status line. Never creates a session. */
+  setStats(sessionId: string, report: SessionStatsReport): void {
+    const s = this.sessions.get(sessionId);
+    if (s?.setStats(toStats(report), report.name)) this.emit();
+  }
+
+  /** The session's PR link (already validated as https when it arrived). */
+  prUrl(sessionId: string): string | null {
+    return this.sessions.get(sessionId)?.prUrl() ?? null;
   }
 
   /** One transcript lookup per untitled session; failures are ignored. */
@@ -116,7 +161,25 @@ export class SessionStore {
   }
 
   views(): readonly SessionView[] {
-    return [...this.sessions.values()].map((s) => s.view()).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+    return [...this.sessions.values()].map((s) => s.view()).sort(compareSessions);
+  }
+
+  /** Pin = notify once when the agent stops working (see FinishWatch). */
+  setPinned(sessionId: string, pinned: boolean): void {
+    const s = this.sessions.get(sessionId);
+    if (!s || s.pinned === pinned) return;
+    s.pinned = pinned;
+    this.emit();
+  }
+
+  hasPinned(): boolean {
+    for (const s of this.sessions.values()) if (s.pinned) return true;
+    return false;
+  }
+
+  /** Only rules meetUp itself suggested for this session may be copied. */
+  hasDenialRule(sessionId: string, rule: string): boolean {
+    return this.sessions.get(sessionId)?.hasDenialRule(rule) ?? false;
   }
 
   /** Drops ended sessions after a grace period and long-idle ones. */

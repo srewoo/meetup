@@ -7,8 +7,10 @@ export interface Actions {
   readonly resolve: (sessionId: string, promptId: string, resolution: PromptResolution) => void;
   readonly dismiss: (sessionId: string) => void;
   readonly jump: (sessionId: string) => void;
+  readonly openPr: (sessionId: string) => void;
   readonly toggleCollapsed: () => void;
   readonly toggleMuted: () => void;
+  readonly cycleTheme: () => void;
   readonly hide: () => void;
   /** force: connect even though a prerequisite check failed. */
   readonly connect: (force?: boolean) => void;
@@ -17,6 +19,11 @@ export interface Actions {
   readonly askQuit: () => void;
   readonly cancelQuit: () => void;
   readonly quit: () => void;
+  /** Open/close a repo group in the list. */
+  readonly toggleGroup: (key: string) => void;
+  readonly toggleEarlier: () => void;
+  readonly togglePin: (sessionId: string, pinned: boolean) => void;
+  readonly copyRule: (sessionId: string, rule: string) => void;
   readonly selection: (promptId: string, question: string) => ReadonlySet<string>;
   readonly toggleSelection: (promptId: string, question: string, label: string, multi: boolean) => void;
   /** Text the user is typing, kept across re-renders. Key = promptId|field. */
@@ -28,4 +35,7 @@ export interface HeaderState {
   readonly collapsed: boolean;
   readonly muted: boolean;
   readonly confirmQuit: boolean;
+  /** Repo groups the user closed (keys from listLayout.groupKey). */
+  readonly closedGroups: ReadonlySet<string>;
+  readonly showEarlier: boolean;
 }

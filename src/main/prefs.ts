@@ -1,12 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { HOLD_CHOICES, HOLD_SECONDS, PREFS_FILE } from '../shared/config';
+import { THEMES, type Theme } from '../shared/theme';
 import { log } from './logger';
 
 // Small persisted user preferences (~/.meetup/prefs.json). Every field is
 // validated on load; anything unexpected falls back to its default.
 
-export type Theme = 'system' | 'light' | 'dark';
+export type { Theme };
 export type WidthChoice = 'compact' | 'comfortable' | 'wide';
 
 export const WIDTHS: Readonly<Record<WidthChoice, number>> = { compact: 344, comfortable: 400, wide: 480 };
@@ -25,10 +26,12 @@ export interface Prefs {
   readonly width: WidthChoice;
   /** Top-left corner where the user last left the widget; null = default corner. */
   readonly position: WindowPos | null;
+  /** Start meetUp at login (and restart it after a crash, on macOS). */
+  readonly openAtLogin: boolean;
 }
 
 /** replyBox off by default: while a reply is held, VS Code shows the agent as still running. */
-export const DEFAULTS: Prefs = { replyBox: false, holdSeconds: HOLD_SECONDS, theme: 'system', width: 'compact', position: null };
+export const DEFAULTS: Prefs = { replyBox: false, holdSeconds: HOLD_SECONDS, theme: 'system', width: 'compact', position: null, openAtLogin: true };
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
@@ -47,9 +50,10 @@ export function parsePrefs(raw: unknown): Prefs {
   return {
     replyBox: typeof r.replyBox === 'boolean' ? r.replyBox : DEFAULTS.replyBox,
     holdSeconds: typeof r.holdSeconds === 'number' && HOLD_CHOICES.includes(r.holdSeconds) ? r.holdSeconds : DEFAULTS.holdSeconds,
-    theme: oneOf<Theme>(r.theme, ['system', 'light', 'dark'], DEFAULTS.theme),
+    theme: oneOf<Theme>(r.theme, THEMES, DEFAULTS.theme),
     width: oneOf<WidthChoice>(r.width, ['compact', 'comfortable', 'wide'], DEFAULTS.width),
     position: positionFrom(r.position),
+    openAtLogin: typeof r.openAtLogin === 'boolean' ? r.openAtLogin : DEFAULTS.openAtLogin,
   };
 }
 

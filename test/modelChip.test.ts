@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelChip } from '../src/renderer/views/modelChip';
+import { toStats } from '../src/shared/sessionStats';
 
 // The suite runs in Node (no DOM). A minimal element stub covers exactly the
 // surface dom.ts's h() touches, so the real modelChip + h() code runs.
@@ -14,7 +15,9 @@ class FakeElement {
   setAttribute(name: string, value: string): void {
     this.attrs.set(name, value);
   }
-  addEventListener(): void {}
+  addEventListener(): void {
+    /* clicks are not exercised here */
+  }
   append(child: FakeElement | { text: string }): void {
     this.children.push(child);
   }
@@ -47,5 +50,12 @@ describe('modelChip', () => {
   it('distinguishes families so Sonnet and Haiku get their own colour', () => {
     expect((modelChip('claude-sonnet-5-5') as unknown as FakeElement).className).toBe('model-chip sonnet');
     expect((modelChip('claude-haiku-5-5') as unknown as FakeElement).className).toBe('model-chip haiku');
+  });
+
+  it('marks fast mode with ⚡ and puts effort in the tooltip', () => {
+    const chip = modelChip('claude-opus-5-5', toStats({ effort: 'high', fast_mode: true })) as unknown as FakeElement;
+    expect(chip.children[1]).toEqual({ text: 'Opus 5.5 ⚡' });
+    expect(chip.title).toBe('Model: claude-opus-5-5 · high effort, fast mode');
+    expect(chip.attrs.get('aria-label')).toBe('Model Opus 5.5, high effort, fast mode');
   });
 });

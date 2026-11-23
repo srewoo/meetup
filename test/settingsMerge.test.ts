@@ -90,4 +90,14 @@ describe('timeouts', () => {
     if (stopHook) stopHook.timeout = 5;
     expect(isInstalled(old, CMD, 60)).toBe(false);
   });
+
+  it('installs the failure, compaction, denial and model-switch hooks, and an install without them reads as outdated', () => {
+    const installed = installHooks({}, CMD, 60);
+    const added = ['StopFailure', 'PreCompact', 'PostCompact', 'PermissionDenied', 'PostModelSwitch'];
+    for (const event of added) expect(installed.hooks?.[event]?.[0]?.hooks[0]?.command, event).toBe(CMD);
+    expect(installed.hooks?.PermissionDenied?.[0]?.matcher).toBe('*');
+    const old = JSON.parse(JSON.stringify(installed)) as Settings;
+    delete old.hooks?.StopFailure;
+    expect(isInstalled(old, CMD, 60)).toBe(false);
+  });
 });

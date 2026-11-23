@@ -3,17 +3,20 @@
 // Contract: this script must NEVER break or noticeably slow Claude Code.
 // - Any failure (app not running, bad token, timeout) → exit 0 with no output,
 //   so Claude Code behaves exactly as if meetUp were not installed.
-// - Ordinary events are fire-and-forget with a short timeout.
+// - Ordinary events are fire-and-forget with a short timeout and print
+//   NOTHING: Claude Code feeds PreCompact stdout into the compaction summary
+//   and PostModelSwitch stdout into Claude's context.
 // - Permission prompts and AskUserQuestion block until the user decides in the
 //   widget, hands off to VS Code, or the hold window expires.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { request } from 'node:http';
-import { AUTH_HEADER, EVENT_TIMEOUT_MS, HOST, MAX_HOLD_SECONDS, TOKEN_FILE } from '../shared/config';
+import { EVENT_TIMEOUT_MS, MAX_HOLD_SECONDS, TOKEN_FILE } from '../shared/config';
 import { readPort } from '../shared/portFile';
 import { brokerReplySchema, type Envelope, type HostInfo } from '../shared/hookEvent';
 import { modeFor } from './mode';
+import { parsePsLine } from './psLine';
+import { post } from './post';
 import { permissionOutput, questionOutput, replyOutput, serializeOutput, type HookOutput } from './decision';
 
 const MAX_STDIN_BYTES = 5_000_000;
@@ -21,18 +24,28 @@ const MAX_STDIN_BYTES = 5_000_000;
 /** Frequent events skip the tty lookup to keep every tool call fast. */
 const FREQUENT: ReadonlySet<unknown> = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure']);
 
+/** Ancestors checked for a tty: hook shell → claude → login shell → login. */
+const TTY_HOPS = 4;
+
 /**
- * Terminal device of the Claude session (e.g. "ttys005"), inherited by this
- * hook process. Lets "Jump" select the exact Terminal / iTerm tab.
+ * Terminal device of the Claude session (e.g. "ttys005"). Lets "Jump" select
+ * the exact Terminal / iTerm tab. Claude Code runs hooks without a controlling
+ * terminal (their tty is "??"), so walk up to the first ancestor that has one:
+ * normally the `claude` process itself.
  */
 function terminalDevice(): string | undefined {
   if (process.platform === 'win32') return undefined; // no ttys; tab jump is macOS-only
+  let pid = process.ppid;
   try {
-    const out = execFileSync('/bin/ps', ['-o', 'tty=', '-p', String(process.ppid)], { encoding: 'utf8', timeout: 500 }).trim();
-    return /^ttys\d{1,4}$/.test(out) ? out : undefined;
+    for (let hop = 0; hop < TTY_HOPS && pid > 1; hop++) {
+      const line = parsePsLine(execFileSync('/bin/ps', ['-o', 'tty=,ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 300 }));
+      if (line.tty) return line.tty;
+      pid = line.ppid;
+    }
   } catch {
-    return undefined;
+    /* ps failed or the process exited: no tab jump, the app still opens */
   }
+  return undefined;
 }
 
 function hostInfo(event: unknown): HostInfo {
@@ -57,35 +70,6 @@ async function readStdin(): Promise<string> {
     chunks.push(buf);
   }
   return Buffer.concat(chunks).toString('utf8');
-}
-
-function post(port: number, path: string, body: string, token: string, timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        host: HOST,
-        port,
-        path,
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'content-length': Buffer.byteLength(body),
-          [AUTH_HEADER]: token,
-        },
-        timeout: timeoutMs,
-      },
-      (res) => {
-        const parts: Buffer[] = [];
-        res.on('data', (c: Buffer) => parts.push(c));
-        res.on('end', () =>
-          res.statusCode === 200 ? resolve(Buffer.concat(parts).toString('utf8')) : reject(new Error(`HTTP ${res.statusCode}`)),
-        );
-      },
-    );
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-    req.end(body);
-  });
 }
 
 async function run(): Promise<HookOutput | null> {

@@ -25,6 +25,11 @@ files:
 extraResources:
   - from: dist/hook/hook.js
     to: hook/hook.js
+  - from: dist/hook/statusline.js
+    to: hook/statusline.js
+  # Windows start-at-login supervisor, run the same way (see src/supervisor).
+  - from: dist/supervisor/supervisor.js
+    to: supervisor/supervisor.js
 
 afterPack: build/afterPack.cjs
 
@@ -71,6 +76,8 @@ nsis:
   createStartMenuShortcut: true
   runAfterFinish: true
   deleteAppDataOnUninstall: false
+  # Removes the start-at-login entries on uninstall (not on upgrade).
+  include: build/installer.nsh
 
 dmg:
   title: meetUp

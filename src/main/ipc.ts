@@ -1,5 +1,7 @@
-import { app, ipcMain, type BrowserWindow } from 'electron';
+import { app, clipboard, ipcMain, shell, type BrowserWindow } from 'electron';
 import { z } from 'zod';
+import { prUrlSchema } from '../shared/sessionStats';
+import { THEMES, type Theme } from '../shared/theme';
 import { jumpTo } from './focus';
 import type { PromptBroker } from './promptBroker';
 import type { SessionStore } from './sessionStore';
@@ -13,11 +15,15 @@ export const CHANNELS = {
   resolve: 'meetup:resolve',
   dismiss: 'meetup:dismiss',
   jump: 'meetup:jump',
+  openPr: 'meetup:open-pr',
   height: 'meetup:height',
   hide: 'meetup:hide',
   connect: 'meetup:connect',
   clearContract: 'meetup:clear-contract',
   quit: 'meetup:quit',
+  theme: 'meetup:theme',
+  pin: 'meetup:pin',
+  copyRule: 'meetup:copy-rule',
 } as const;
 
 const sessionId = z.string().min(1).max(200);
@@ -29,10 +35,13 @@ const resolutionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('reply'), text: z.string().trim().min(1).max(8000) }).strict(),
 ]);
 const resolveArgs = z.tuple([sessionId, z.string().uuid(), resolutionSchema]);
+const pinArgs = z.tuple([sessionId, z.boolean()]);
+const copyRuleArgs = z.tuple([sessionId, z.string().min(1).max(400)]);
 
 export interface IpcHandlers {
   readonly connect: (force: boolean) => void;
   readonly clearContract: () => void;
+  readonly setTheme: (theme: Theme) => void;
 }
 
 export function registerIpc(win: BrowserWindow, store: SessionStore, broker: PromptBroker, on: IpcHandlers): void {
@@ -51,6 +60,23 @@ export function registerIpc(win: BrowserWindow, store: SessionStore, broker: Pro
     const loc = parsed.success ? store.location(parsed.data) : null;
     if (fromWidget(e) && loc) jumpTo(loc.host, loc.cwd);
   });
+  // The renderer only names the session; the URL comes from main's own state
+  // and is re-checked as https before the OS opens it.
+  ipcMain.on(CHANNELS.openPr, (e, id: unknown) => {
+    const parsed = sessionId.safeParse(id);
+    const url = prUrlSchema.safeParse(parsed.success ? store.prUrl(parsed.data) : null);
+    if (fromWidget(e) && url.success) void shell.openExternal(url.data).catch(() => undefined);
+  });
+  ipcMain.on(CHANNELS.pin, (e, ...args: unknown[]) => {
+    const parsed = pinArgs.safeParse(args);
+    if (fromWidget(e) && parsed.success) store.setPinned(...parsed.data);
+  });
+  // Like openPr: the text must be a rule main itself suggested for that session,
+  // so the renderer can't use this to put arbitrary text on the clipboard.
+  ipcMain.on(CHANNELS.copyRule, (e, ...args: unknown[]) => {
+    const parsed = copyRuleArgs.safeParse(args);
+    if (fromWidget(e) && parsed.success && store.hasDenialRule(...parsed.data)) clipboard.writeText(parsed.data[1]);
+  });
   ipcMain.on(CHANNELS.height, (e, h: unknown) => {
     const parsed = z.number().finite().safeParse(h);
     if (fromWidget(e) && parsed.success) fitHeight(win, parsed.data);
@@ -60,6 +86,10 @@ export function registerIpc(win: BrowserWindow, store: SessionStore, broker: Pro
   });
   ipcMain.on(CHANNELS.connect, (e, force: unknown) => {
     if (fromWidget(e)) on.connect(force === true);
+  });
+  ipcMain.on(CHANNELS.theme, (e, theme: unknown) => {
+    const parsed = z.enum(THEMES).safeParse(theme);
+    if (fromWidget(e) && parsed.success) on.setTheme(parsed.data);
   });
   ipcMain.on(CHANNELS.clearContract, (e) => {
     if (fromWidget(e)) on.clearContract();
