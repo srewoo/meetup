@@ -7,7 +7,7 @@ Monterey or newer) and on 64-bit Windows 10/11.
 
 ## Install on a Mac (about a minute)
 
-1. Double-click **meetUp-0.3.0-arm64.dmg**, then drag **meetUp** onto **Applications**.
+1. Double-click **meetUp-0.3.1-arm64.dmg**, then drag **meetUp** onto **Applications**.
 2. Open **meetUp** from Applications. macOS blocks it the first time because it
    isn't from the App Store. To allow it:
    - **macOS 15 Sequoia or newer:** open **System Settings → Privacy & Security**,
@@ -24,7 +24,7 @@ Monterey or newer) and on 64-bit Windows 10/11.
 
 1. Make sure **Git for Windows** is installed (git-scm.com). Claude Code needs it
    on Windows anyway, and meetUp's hooks run in its Git Bash.
-2. Double-click **meetUp-Setup-0.3.0.exe**. Windows shows *"Windows protected your
+2. Double-click **meetUp-Setup-0.3.1.exe**. Windows shows *"Windows protected your
    PC"* because the installer isn't signed: click **More info → Run anyway**.
    It installs just for you, so it doesn't ask for admin rights.
 3. meetUp starts, its icon appears in the notification area (click **^** next to

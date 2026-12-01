@@ -205,7 +205,9 @@ counts are read):
 **Notify when an agent needs me** (◉ menu, on by default) sends one system notification when
 an agent starts asking for a permission or answer while the widget is hidden or you're away.
 The footer also shows **today's spend** across agents, added up from their status lines
-(approximate: a session first seen today counts its whole total). It's kept in `~/.meetup/cost.json`.
+(approximate: a session first seen today counts its whole total). It's kept in `~/.meetup/cost.json`,
+and the last usage rings in `~/.meetup/usage.json`, so the footer is back right after a restart or update
+instead of waiting for a session to redraw its status line.
 
 ## Known limits
 

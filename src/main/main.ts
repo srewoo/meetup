@@ -23,6 +23,7 @@ import { PromptBroker } from './promptBroker';
 import { boundPort, startServer } from './server';
 import { SessionStore } from './sessionStore';
 import { UsageStore } from './usageStore';
+import { USAGE_FILE } from './usageFile';
 import { ensureToken } from './token';
 import { createTray } from './tray';
 import { createWidgetWindow, resetPosition, setWidth } from './window';
@@ -66,7 +67,7 @@ async function boot(): Promise<void> {
 
   const token = ensureToken();
   const store = new SessionStore();
-  const usage = new UsageStore();
+  const usage = new UsageStore(Date.now, USAGE_FILE);
   const costs = new CostLedger();
   let prefs = loadPrefs();
   nativeTheme.themeSource = prefs.theme;

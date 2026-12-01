@@ -1,4 +1,5 @@
 import type { SpendWindow, UsageReport, UsageView, UsageWindow } from '../shared/usage';
+import { loadUsage, saveUsage } from './usageFile';
 
 // Latest plan-usage numbers. Limits are per account, not per session, but each
 // session only knows the numbers from its own last API response, and an idle
@@ -51,7 +52,18 @@ export class UsageStore {
   private readonly listeners = new Set<() => void>();
   private timer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  /** file: where the last windows are kept across restarts (null = memory only). */
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly file: string | null = null,
+  ) {
+    const saved = file ? loadUsage(file) : null;
+    if (!saved) return;
+    this.fiveHour = saved.fiveHour;
+    this.sevenDay = saved.sevenDay;
+    this.spend = saved.spend;
+    this.scheduleReset();
+  }
 
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -69,6 +81,7 @@ export class UsageStore {
     this.fiveHour = fiveHour;
     this.sevenDay = sevenDay;
     this.spend = spend;
+    if (this.file) saveUsage(this.file, { fiveHour, sevenDay, spend });
     this.notify();
   }
 
