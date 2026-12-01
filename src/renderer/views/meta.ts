@@ -2,7 +2,7 @@ import type { ContextView } from '../../shared/contextWindow';
 import type { SessionView } from '../../shared/types';
 import { h } from '../dom';
 import { levelOf, ring } from '../ring';
-import { waitingLevel, waitingShort } from './format';
+import { quietShort, waitingLevel, waitingShort } from './format';
 
 // Status line with at-a-glance meters on the right: how full the context
 // window is, and how many tool calls failed since the user's last prompt.
@@ -51,10 +51,30 @@ export function waitChip(since: number | null, now = Date.now()): HTMLElement | 
   return el;
 }
 
+/** A working agent with no activity for 10+ minutes (a hung command, a stalled API call). app.ts ticks it. */
+export function quietChip(s: SessionView, now = Date.now()): HTMLElement | null {
+  if (s.quietSince === null) return null;
+  const text = quietShort(s.quietSince, now);
+  const running = s.terminal?.output === 'running…' ? ` The last command is still running: ${s.terminal.command}` : '';
+  const el = h('span', { class: 'quiet', text: text ?? '', title: `No activity from this agent for a while; it may be stuck.${running}`, role: 'timer' });
+  el.dataset.quiet = String(s.quietSince);
+  el.hidden = text === null;
+  return el;
+}
+
+/** The transcript changes but meetUp gets no hooks from this session. */
+function silentBadge(silent: boolean): HTMLElement | null {
+  if (!silent) return null;
+  const text = 'meetUp isn’t receiving hooks from this session, so it may be out of date. Restart the session (or run /hooks in it) to load them.';
+  return h('span', { class: 'silent-badge', text: 'no hooks', title: text, label: text, role: 'img' });
+}
+
 export function statusRow(s: SessionView): HTMLElement {
   return h('div', { class: 'status-row' }, [
     h('div', { class: `status ${s.statusHighlight ? 'hl' : ''}`, text: s.status }),
     waitChip(s.waitingSince),
+    quietChip(s),
+    silentBadge(s.hooksSilent),
     blockedBadge(s.blocked),
     failureBadge(s.failures),
     contextMeter(s.context),

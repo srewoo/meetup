@@ -1,5 +1,5 @@
 import type { ContextView } from '../shared/contextWindow';
-import type { SessionPhase } from '../shared/types';
+import type { HelperView, PendingPrompt, SessionPhase } from '../shared/types';
 import { clip } from './describeTool';
 
 // Small pieces of per-session state with their own rules.
@@ -83,6 +83,31 @@ export class SessionTitle {
   get(): string {
     return this.text;
   }
+}
+
+export interface Progress {
+  readonly done: number;
+  readonly total: number;
+  readonly label: string;
+}
+
+/** Task list progress; with no task list, helpers done / helpers launched. */
+export function progressOf(tasks: Progress, helpers: readonly HelperView[]): Progress {
+  if (tasks.total > 0 || helpers.length === 0) return tasks;
+  const failed = helpers.filter((h) => h.failed).length;
+  const label = failed > 0 ? `helpers done · ${failed} failed` : 'helpers done';
+  return { done: helpers.filter((h) => h.phase === 'done').length, total: helpers.length, label };
+}
+
+/**
+ * While any helper still works the agent IS working, even if the parent's
+ * turn ended (background subagents) — so the robot keeps typing. A prompt
+ * that needs the user always wins.
+ */
+export function liveStateOf(status: string, phase: SessionPhase, pending: PendingPrompt | null, active: number): { status: string; phase: SessionPhase } {
+  if (active === 0 || phase === 'needs-you' || phase === 'ended' || pending?.kind === 'reply') return { status, phase };
+  const n = `${active} helper${active === 1 ? '' : 's'}`;
+  return { status: phase === 'working' ? `${n} working` : `Waiting on ${n}`, phase: 'working' };
 }
 
 const WAITING: ReadonlySet<SessionPhase> = new Set(['needs-you', 'done', 'waiting']);

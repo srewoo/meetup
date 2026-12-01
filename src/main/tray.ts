@@ -66,6 +66,12 @@ function prefsItems(deps: TrayDeps): MenuItemConstructorOptions[] {
       checked: p.replyBox,
       click: (item) => deps.setPrefs({ replyBox: item.checked }),
     },
+    {
+      label: 'Notify when an agent needs me (widget hidden or I’m away)',
+      type: 'checkbox',
+      checked: p.notifyNeedsYou,
+      click: (item) => deps.setPrefs({ notifyNeedsYou: item.checked }),
+    },
     { label: 'Appearance', submenu: themes.map(([v, l]) => radio(l, v, p.theme, (t) => deps.setPrefs({ theme: t }))) },
     { label: 'Width', submenu: widths.map(([v, l]) => radio(l, v, p.width, (w) => deps.setPrefs({ width: w }))) },
     { label: 'Move widget back to the corner', click: deps.resetPosition },

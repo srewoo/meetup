@@ -128,6 +128,10 @@ export interface SessionView {
   readonly denials: readonly DenialView[];
   /** Notify once when this agent stops working. */
   readonly pinned: boolean;
+  /** While working: epoch ms of the last hook or transcript write; null otherwise. */
+  readonly quietSince: number | null;
+  /** Its transcript keeps changing but no hooks arrive (hooks not loaded in it). */
+  readonly hooksSilent: boolean;
   readonly updatedAt: number;
 }
 
@@ -153,6 +157,8 @@ export interface Snapshot {
   readonly usage: UsageView | null;
   /** Saved appearance (the header button cycles it). */
   readonly theme: Theme;
+  /** USD reported by status lines today (local day); null when nothing yet. */
+  readonly costToday: number | null;
 }
 
 /** What the user decided for a pending prompt (sent renderer → main). */

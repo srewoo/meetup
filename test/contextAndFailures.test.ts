@@ -41,6 +41,13 @@ describe('context meter', () => {
     expect(view(store)?.context).toEqual({ percent: 25, tokens: 50_000, window: 200_000, exact: false });
   });
 
+  it('guesses the 1M window when the transcript already holds more than 200k tokens', async () => {
+    const store = new SessionStore(none, none, Date.now, () => Promise.resolve(250_000));
+    store.apply(ev('UserPromptSubmit', { prompt: 'hi' }));
+    await flush();
+    expect(view(store)?.context).toEqual({ percent: 25, tokens: 250_000, window: 1_000_000, exact: false });
+  });
+
   it('prefers the status line, and keeps its window for later transcript reads', async () => {
     let now = 1_000;
     const store = new SessionStore(none, () => Promise.resolve('claude-opus-5-5'), () => now, () => Promise.resolve(500_000));

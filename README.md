@@ -185,6 +185,28 @@ Node mode, like the hooks) which starts the widget and restarts it after a crash
 both. After 5 crashes in 10 minutes it stops trying and logs why to `~/.meetup/logs`. Uninstalling
 removes the value; upgrading keeps it.
 
+## Keeping data fresh
+
+Hooks are fire-and-forget, so one can occasionally be lost. meetUp catches up from the
+transcripts (`~/.claude/projects/**.jsonl`; only entry types, timestamps, cwd, model and token
+counts are read):
+
+- **Every 2 minutes** it re-reads each live session's model and context, and moves an agent
+  stuck on "working" to done if its transcript shows the turn already ended.
+- **On launch** it lists sessions whose transcript changed in the last hour, so agents that were
+  idle while meetUp was closed show up right away.
+- **`quiet 12m`** on a working agent: no hook and no transcript write for 10+ minutes (a hung
+  command or stalled call).
+- **`no hooks`** on an agent: its transcript keeps changing but no hooks arrive. Restart that
+  session (or run `/hooks` in it).
+- **Hooks removed from `~/.claude/settings.json`** (another tool or an update rewrote it): the
+  Reconnect card comes back at once and a notification says so.
+
+**Notify when an agent needs me** (◉ menu, on by default) sends one system notification when
+an agent starts asking for a permission or answer while the widget is hidden or you're away.
+The footer also shows **today's spend** across agents, added up from their status lines
+(approximate: a session first seen today counts its whole total). It's kept in `~/.meetup/cost.json`.
+
 ## Known limits
 
 - The task list mirrors `TaskCreate` ids as 1, 2, 3… per session (Claude Code's

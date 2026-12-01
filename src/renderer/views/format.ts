@@ -80,3 +80,12 @@ export function waitingLevel(since: number, now: number): '' | 'warn' | 'crit' {
   const ms = now - since;
   return ms >= WAIT_CRIT_MS ? 'crit' : ms >= WAIT_WARN_MS ? 'warn' : '';
 }
+
+/** A working agent with no hook or transcript activity this long may be stuck. */
+export const QUIET_AFTER_MS = 10 * 60_000;
+
+/** "quiet 12m" once a working agent has shown no activity for 10 minutes; else null. */
+export function quietShort(since: number, now: number): string | null {
+  const ms = now - since;
+  return ms < QUIET_AFTER_MS ? null : `quiet ${fmtDuration(ms)}`;
+}

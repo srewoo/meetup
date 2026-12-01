@@ -1,4 +1,4 @@
-import type { PermissionMode, SessionPhase } from '../shared/types';
+import type { ContractKind, PendingPrompt, PermissionMode, SessionPhase } from '../shared/types';
 import { clip } from './describeTool';
 
 // Pure mappings from Claude Code's hook values to what a row says. Unknown
@@ -90,4 +90,22 @@ const MODES: ReadonlySet<string> = new Set(['plan', 'acceptEdits', 'auto', 'dont
 export function permissionModeOf(value: string | undefined): PermissionMode | null | undefined {
   if (value === 'default' || value === 'manual') return null;
   return value !== undefined && MODES.has(value) ? (value as PermissionMode) : undefined;
+}
+
+/** Status after a held prompt appears or clears; null = leave the status as is. */
+export function pendingStatus(prompt: PendingPrompt | null, previous: PendingPrompt | null, statusAfter?: string): StatusUpdate | null {
+  if (prompt?.kind === 'permission') return { status: `Needs permission · ${prompt.toolName}`, phase: 'needs-you', highlight: true };
+  if (prompt?.kind === 'question') return { status: 'Has a question for you', phase: 'needs-you', highlight: true };
+  if (prompt?.kind === 'reply') return { status: 'Done — reply here or in VS Code', phase: 'done', highlight: false };
+  if (statusAfter) return { status: statusAfter, phase: 'working', highlight: true };
+  // Cleared without an answer: hand back to the normal state.
+  if (previous?.kind === 'reply') return { status: 'Done — your turn', phase: 'done', highlight: false };
+  if (previous) return { status: 'Answer in VS Code', phase: 'needs-you', highlight: true };
+  return null;
+}
+
+/** Claude Code did not act on what meetUp sent: point the user at VS Code. */
+export function ignoredStatus(kind: ContractKind): StatusUpdate {
+  const what = kind === 'permission' ? 'decision' : kind === 'answer' ? 'answer' : 'reply';
+  return { status: `Claude Code ignored your ${what} — use VS Code`, phase: 'needs-you', highlight: true };
 }

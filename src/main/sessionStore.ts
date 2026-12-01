@@ -7,6 +7,7 @@ import { Session } from './session';
 import { readLastContextTokens } from './transcriptContext';
 import { readLastModel } from './transcriptModel';
 import { readFirstPrompt } from './transcriptTitle';
+import { readTranscriptState, type TranscriptState } from './transcriptTurn';
 
 // In-memory registry of every live Claude Code session. Bounded so a runaway
 // stream of session ids can never grow memory without limit.
@@ -23,6 +24,7 @@ const MODEL_EVENTS: ReadonlySet<string> = new Set(['SessionStart', 'UserPromptSu
 
 type Reader = (path: string) => Promise<string | null>;
 type CountReader = (path: string) => Promise<number | null>;
+type StateReader = (path: string) => Promise<TranscriptState | null>;
 
 /** Context-window sizes Claude Code reported, per model (bounded). */
 const MAX_KNOWN_WINDOWS = 20;
@@ -46,7 +48,39 @@ export class SessionStore {
     private readonly modelReader: Reader = readLastModel,
     private readonly now: () => number = Date.now,
     private readonly contextReader: CountReader = readLastContextTokens,
+    private readonly stateReader: StateReader = readTranscriptState,
   ) {}
+
+  /**
+   * Catch-up pass from each live session's transcript, for when hook events
+   * are lost or late: re-reads model and context (ignoring the throttle),
+   * moves an agent stuck on "working" to done if its turn already ended, and
+   * notes transcript activity for the quiet / no-hooks warnings.
+   */
+  reconcile(): void {
+    for (const s of this.sessions.values()) {
+      const path = s.transcriptPath;
+      if (s.endedAt !== null || !path) continue;
+      this.modelCheckedAt.delete(s.id);
+      this.refreshModel(s, path);
+      void this.stateReader(path)
+        .then((t) => {
+          if (t !== null && this.sessions.get(s.id) === s && s.reconcile(t)) this.emit();
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  /** Adds a session found on disk (startup discovery). Never replaces a live one. */
+  seed(id: string, path: string, t: TranscriptState): boolean {
+    if (this.sessions.has(id) || this.sessions.size >= MAX_SESSIONS) return false;
+    const s = this.get(id);
+    s.seed(path, t, this.now());
+    this.recoverTitle(s, path);
+    this.refreshModel(s, path);
+    this.emit();
+    return true;
+  }
 
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -88,7 +122,7 @@ export class SessionStore {
       .then((tokens) => {
         if (tokens === null || this.sessions.get(session.id) !== session) return;
         const model = session.currentModel();
-        const window = (model ? this.windows.get(model) : undefined) ?? defaultWindow(model);
+        const window = (model ? this.windows.get(model) : undefined) ?? defaultWindow(model, tokens);
         if (session.setContextTokens(tokens, window)) this.emit();
       })
       .catch(() => undefined);

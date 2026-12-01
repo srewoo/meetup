@@ -5,8 +5,9 @@
 export const DEFAULT_WINDOW = 200_000;
 export const LONG_WINDOW = 1_000_000;
 
-export function defaultWindow(model: string | null): number {
-  return model && /\[1m\]/i.test(model) ? LONG_WINDOW : DEFAULT_WINDOW;
+/** tokens: what the context already holds; more than 200k can only fit the 1M window. */
+export function defaultWindow(model: string | null, tokens = 0): number {
+  return (model && /\[1m\]/i.test(model)) || tokens > DEFAULT_WINDOW ? LONG_WINDOW : DEFAULT_WINDOW;
 }
 
 /** What a session's context ring shows. */

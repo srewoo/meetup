@@ -20,6 +20,8 @@ export interface ServerDeps {
   readonly broker: PromptBroker;
   /** Plan usage limits relayed by statusline.js. */
   readonly usage: UsageStore;
+  /** A session's running cost from its status line (today's total). */
+  readonly onCost?: (sessionId: string, costUsd: number) => void;
   readonly token: string;
   /** Ports to try in order; the first free one is used. */
   readonly ports: readonly number[];
@@ -133,6 +135,7 @@ export async function startServer(deps: ServerDeps): Promise<Server> {
       deps.usage.apply(report);
       if (report.session_id && report.context) deps.store.setContext(report.session_id, report.context);
       if (report.session_id && report.stats) deps.store.setStats(report.session_id, report.stats);
+      if (report.session_id && report.stats?.cost_usd !== undefined) deps.onCost?.(report.session_id, report.stats.cost_usd);
       return send(res, 200, { ok: true });
     }
     if (req.url === '/prompt') {

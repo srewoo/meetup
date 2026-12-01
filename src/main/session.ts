@@ -6,12 +6,17 @@ import { clip, TASK_TOOLS } from './describeTool';
 import { DenialTracker } from './denials';
 import { canJumpTo } from './focus';
 import { HelperTracker } from './helpers';
-import { ContextMeter, modelIdOf, PhaseClock, SessionTitle, TitleRank } from './sessionParts';
-import { endStatus, notificationStatus, permissionModeOf, startStatus, stopFailureStatus, type StatusUpdate } from './sessionText';
+import { ContextMeter, liveStateOf, modelIdOf, PhaseClock, progressOf, SessionTitle, TitleRank } from './sessionParts';
+import { Freshness } from './sessionFreshness';
+import type { TranscriptState } from './transcriptTurn';
+import { endStatus, ignoredStatus, notificationStatus, pendingStatus, permissionModeOf, startStatus, stopFailureStatus, type StatusUpdate } from './sessionText';
 import { StepTracker } from './stepTracker';
 import { TaskTracker } from './taskTracker';
 
 // One Claude Code session as seen through its hook events.
+
+/** A discovered session whose transcript moved this recently counts as working. */
+const SEED_ACTIVE_MS = 3 * 60_000;
 
 export class Session {
   readonly id: string;
@@ -19,6 +24,9 @@ export class Session {
   host: HostInfo = {};
   updatedAt = Date.now();
   endedAt: number | null = null;
+  /** Main-thread transcript, for the periodic reconcile. */
+  transcriptPath: string | null = null;
+  private readonly freshness = new Freshness();
 
   private readonly title = new SessionTitle();
   private status = 'Starting up';
@@ -48,6 +56,7 @@ export class Session {
     if (p.cwd) this.cwd = p.cwd;
     // Merge: frequent events omit tty, and must not erase the one we know.
     if (Object.keys(host).length > 0) this.host = { ...this.host, ...host };
+    if (p.transcript_path && !p.agent_id) this.transcriptPath = p.transcript_path;
     if (p.session_title) this.title.set(p.session_title, TitleRank.named);
     const fromHook = modelIdOf(p.model) ?? modelIdOf(p.to_model); // to_model: PostModelSwitch
     if (fromHook) this.model = fromHook;
@@ -122,21 +131,38 @@ export class Session {
     const previous = this.pending;
     this.pending = prompt;
     this.updatedAt = Date.now();
-    if (prompt?.kind === 'permission') this.setStatus(`Needs permission · ${prompt.toolName}`, 'needs-you', true);
-    else if (prompt?.kind === 'question') this.setStatus('Has a question for you', 'needs-you', true);
-    else if (prompt?.kind === 'reply') this.setStatus('Done — reply here or in VS Code', 'done');
-    else if (statusAfter) this.setStatus(statusAfter, 'working', true);
-    // Cleared without an answer: hand back to the normal state.
-    else if (previous?.kind === 'reply') this.setStatus('Done — your turn', 'done');
-    else if (previous) this.setStatus('Answer in VS Code', 'needs-you', true);
+    const next = pendingStatus(prompt, previous, statusAfter);
+    if (next) this.update(next);
   }
 
   /** Claude Code did not act on what meetUp sent: point the user at VS Code. */
   markIgnored(kind: ContractKind): void {
     this.pending = null;
     this.updatedAt = Date.now();
-    const what = kind === 'permission' ? 'decision' : kind === 'answer' ? 'answer' : 'reply';
-    this.setStatus(`Claude Code ignored your ${what} — use VS Code`, 'needs-you', true);
+    this.update(ignoredStatus(kind));
+  }
+
+  /** Periodic transcript check. A turn that ended after our last hook means Stop was lost. True if the view changed. */
+  reconcile(t: TranscriptState): boolean {
+    const silentBefore = this.freshness.hooksSilent(this.updatedAt);
+    const moved = this.freshness.seen(t.modifiedAt);
+    const ended = t.turnEndedAt !== null && this.phase === 'working' && this.pending === null && t.turnEndedAt > this.updatedAt;
+    if (ended) {
+      this.steps.finishRunning();
+      this.setStatus('Done — your turn', 'done');
+    }
+    return ended || (moved && this.phase === 'working') || silentBefore !== this.freshness.hooksSilent(this.updatedAt);
+  }
+
+  /** A session found on disk at startup, before any hook from it. */
+  seed(path: string, t: TranscriptState, now: number): void {
+    this.transcriptPath = path;
+    if (t.cwd) this.cwd = t.cwd;
+    this.updatedAt = t.modifiedAt;
+    this.freshness.seen(t.modifiedAt);
+    if (t.turnEndedAt !== null) this.setStatus('Done — your turn', 'done');
+    else if (t.turnOpen && now - t.modifiedAt < SEED_ACTIVE_MS) this.setStatus('Working…', 'working');
+    else this.setStatus('Idle', 'waiting');
   }
 
   /** Returns true if the model changed. */
@@ -191,9 +217,9 @@ export class Session {
   }
 
   view(): SessionView {
-    const progress = this.progress();
+    const progress = progressOf(this.tasks.progress(), this.helpers.views(this.colorIndex));
     const { repo, worktree } = workspaceOf(this.cwd, this.stats?.worktree ?? null);
-    const { status, phase } = this.liveState();
+    const { status, phase } = liveStateOf(this.status, this.phase, this.pending, this.helpers.activeCount());
     return {
       id: this.id,
       title: this.title.get() || 'New session',
@@ -221,33 +247,10 @@ export class Session {
       blocked: this.denials.total(),
       denials: this.denials.views(),
       pinned: this.pinned,
+      quietSince: this.freshness.quietSince(phase, this.updatedAt),
+      hooksSilent: this.freshness.hooksSilent(this.updatedAt),
       updatedAt: this.updatedAt,
     };
-  }
-
-  /**
-   * While any helper still works the agent IS working, even if the parent's
-   * turn ended (background subagents) — so the robot keeps typing. A prompt
-   * that needs the user always wins.
-   */
-  private liveState(): { status: string; phase: SessionPhase } {
-    const active = this.helpers.activeCount();
-    if (active === 0 || this.phase === 'needs-you' || this.phase === 'ended' || this.pending?.kind === 'reply') {
-      return { status: this.status, phase: this.phase };
-    }
-    const n = `${active} helper${active === 1 ? '' : 's'}`;
-    return { status: this.phase === 'working' ? `${n} working` : `Waiting on ${n}`, phase: 'working' };
-  }
-
-  /** Task list progress; with no task list, helpers done / helpers launched. */
-  private progress(): { done: number; total: number; label: string } {
-    const tasks = this.tasks.progress();
-    if (tasks.total > 0) return tasks;
-    const helpers = this.helpers.views(this.colorIndex);
-    if (helpers.length === 0) return tasks;
-    const failed = helpers.filter((h) => h.failed).length;
-    const label = failed > 0 ? `helpers done · ${failed} failed` : 'helpers done';
-    return { done: helpers.filter((h) => h.phase === 'done').length, total: helpers.length, label };
   }
 
   private stepsView(): readonly Step[] {

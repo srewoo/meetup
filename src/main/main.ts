@@ -1,12 +1,17 @@
-import { app, globalShortcut, nativeTheme, Notification, powerMonitor, type BrowserWindow, type Tray } from 'electron';
+import { app, globalShortcut, nativeTheme, powerMonitor, type BrowserWindow, type Tray } from 'electron';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { AWAY_AFTER_SECONDS, CONFIG_DIR, PORT, PORT_ATTEMPTS, REPLY_HOLD_SECONDS } from '../shared/config';
 import { clearPort, portCandidates, writePort } from '../shared/portFile';
+import { SETTINGS_FILE } from '../shared/settingsFile';
 import { loadPrefs, savePrefs, WIDTHS, type Prefs, type Theme } from './prefs';
-import type { ContractFailure, HooksState, SessionView, Snapshot } from '../shared/types';
+import type { ContractFailure, HooksState, Snapshot } from '../shared/types';
 import { ContractWatch } from './contractWatch';
-import { finishMessage, FinishWatch } from './finishWatch';
+import { CostLedger } from './costLedger';
+import { discoverSessions } from './discovery';
+import { FinishWatch, NeedsYouWatch } from './finishWatch';
+import { watchSettings } from './hooksWatch';
+import { notifyFinished, notifyHooksLost, notifyNeedsYou } from './notify';
 import { setOpenAtLogin, SUPERVISE_FLAG } from './loginItem';
 import { startSupervisor } from './supervise';
 import { createFileSink } from './logFile';
@@ -26,6 +31,8 @@ import { createWidgetWindow, resetPosition, setWidth } from './window';
 
 const TOGGLE_SHORTCUT = 'Control+Alt+M';
 const PRUNE_EVERY_MS = 30_000;
+/** Re-read live sessions' transcripts in case a hook event was lost or late. */
+const RECONCILE_EVERY_MS = 2 * 60_000;
 /**
  * At most ~4 widget updates per second. Busy agents emit many events per
  * second and every update rebuilds the widget; 250 ms still reads as live.
@@ -51,17 +58,6 @@ function isWatching(win: BrowserWindow): boolean {
   return !win.isDestroyed() && win.isVisible() && powerMonitor.getSystemIdleTime() < AWAY_AFTER_SECONDS;
 }
 
-/** A pinned agent stopped working: tell the user once, then unpin. */
-function notifyFinished(win: BrowserWindow, store: SessionStore, v: SessionView): void {
-  store.setPinned(v.id, false);
-  if (!Notification.isSupported()) return;
-  const n = new Notification({ ...finishMessage(v), silent: false });
-  n.on('click', () => {
-    if (!win.isDestroyed()) win.showInactive();
-  });
-  n.show();
-}
-
 async function boot(): Promise<void> {
   if (process.platform === 'darwin' && ensureInApplications()) return; // relaunching from /Applications
   app.dock?.hide(); // a utility widget, not a Dock app
@@ -71,6 +67,7 @@ async function boot(): Promise<void> {
   const token = ensureToken();
   const store = new SessionStore();
   const usage = new UsageStore();
+  const costs = new CostLedger();
   let prefs = loadPrefs();
   nativeTheme.themeSource = prefs.theme;
   const updatePrefs = (patch: Partial<Prefs>): void => {
@@ -101,9 +98,14 @@ async function boot(): Promise<void> {
   });
   let server: Server | null = null;
   let hooks: HooksState = hookStatus();
+  // Declared before the server starts: the first status-line report can arrive at once.
+  let push = (): void => undefined;
+  const onCost = (sessionId: string, usd: number): void => {
+    if (costs.apply(sessionId, usd)) push();
+  };
 
   try {
-    server = await startServer({ store, broker, usage, token, ports: portCandidates() });
+    server = await startServer({ store, broker, usage, onCost, token, ports: portCandidates() });
     writePort(boundPort(server)); // hook.js reads this to find us
   } catch (err) {
     log.error('server failed to start', { firstPort: PORT, attempts: PORT_ATTEMPTS, error: String(err) });
@@ -111,19 +113,24 @@ async function boot(): Promise<void> {
 
   const portRange = `${PORT}–${PORT + PORT_ATTEMPTS - 1}`;
   let pushTimer: NodeJS.Timeout | null = null;
-  const push = (): void => {
+  push = (): void => {
     if (pushTimer) return;
     pushTimer = setTimeout(() => {
       pushTimer = null;
       if (win.isDestroyed()) return;
-      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme };
+      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme, costToday: costs.today() };
       win.webContents.send(CHANNELS.snapshot, snap);
     }, PUSH_THROTTLE_MS);
   };
   const refreshHooks = (next: HooksState = hookStatus()): void => {
+    if (hooks === 'connected' && next !== 'connected') {
+      log.warn('hooks no longer connected', { state: next });
+      notifyHooksLost(win);
+    }
     hooks = next;
     push();
   };
+  const stopSettingsWatch = watchSettings(SETTINGS_FILE, () => refreshHooks());
   const connect = (force = false): void => {
     refreshHooks(connectHooks(force));
   };
@@ -140,6 +147,11 @@ async function boot(): Promise<void> {
   const finishes = new FinishWatch();
   store.onChange(() => {
     if (store.hasPinned()) for (const v of finishes.check(store.views())) notifyFinished(win, store, v);
+  });
+  const needsYou = new NeedsYouWatch();
+  store.onChange(() => {
+    const hits = needsYou.check(store.views());
+    if (prefs.notifyNeedsYou && hits.length > 0 && !isWatching(win)) notifyNeedsYou(win, hits);
   });
   usage.onChange(push);
   win.webContents.on('did-finish-load', push);
@@ -178,10 +190,15 @@ async function boot(): Promise<void> {
   globalShortcut.register(TOGGLE_SHORTCUT, () => toggle(win));
 
   const pruner = setInterval(() => store.prune(), PRUNE_EVERY_MS);
+  const reconciler = setInterval(() => store.reconcile(), RECONCILE_EVERY_MS);
+  void discoverSessions(store).catch((err: unknown) => log.warn('session discovery failed', { error: String(err) }));
 
   app.on('before-quit', () => {
     log.info('quitting');
     clearInterval(pruner);
+    clearInterval(reconciler);
+    stopSettingsWatch();
+    costs.flush();
     usage.dispose();
     watch.dispose();
     broker.releaseAll(); // hand every held prompt back to VS Code

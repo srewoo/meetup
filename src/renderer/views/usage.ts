@@ -1,7 +1,7 @@
 import type { SpendWindow, UsageView, UsageWindow } from '../../shared/usage';
 import { h } from '../dom';
 import { levelOf, ring } from '../ring';
-import { spendAmount, spendReset } from './format';
+import { fmtCost, spendAmount, spendReset } from './format';
 
 // Footer: plan usage limits as mini ring gauges on one line (5-hour, weekly,
 // and the spend cap on API / Enterprise plans).
@@ -47,16 +47,22 @@ function spendGauge(w: SpendWindow): HTMLElement {
   return el;
 }
 
-/** null when no current limits are known (nothing to show). */
-export function usageFooter(u: UsageView | null, now = Date.now()): HTMLElement | null {
+function costToday(usd: number): HTMLElement {
+  const text = `About ${fmtCost(usd)} spent today across agents (from their status lines)`;
+  return h('div', { class: 'u cost', title: text, label: text, role: 'img' }, [h('b', { text: fmtCost(usd) }), h('span', { text: 'today' })]);
+}
+
+/** null when no current limits or spend are known (nothing to show). */
+export function usageFooter(u: UsageView | null, now = Date.now(), cost: number | null = null): HTMLElement | null {
   const live = (w: UsageWindow | null): UsageWindow | null => (w && w.resetsAt > now ? w : null);
   const five = live(u?.fiveHour ?? null);
   const week = live(u?.sevenDay ?? null);
   const spend = u?.spend && u.spend.resetsAt > now ? u.spend : null;
-  if (!five && !week && !spend) return null;
+  if (!five && !week && !spend && cost === null) return null;
   return h('div', { class: 'usage', role: 'group', label: 'Usage limits' }, [
     five ? gauge('5h', '5-hour limit', five, now) : null,
     week ? gauge('Wk', 'Weekly limit', week, now) : null,
     spend ? spendGauge(spend) : null,
+    cost !== null ? costToday(cost) : null,
   ]);
 }

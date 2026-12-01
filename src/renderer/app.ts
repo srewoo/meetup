@@ -3,7 +3,7 @@ import type { MeetUpApi, SessionPhase, Snapshot } from '../shared/types';
 import { installOverflowTooltips } from './overflowTooltip';
 import { chime } from './sound';
 import { detailView } from './views/detail';
-import { cacheShort, waitingLevel, waitingShort } from './views/format';
+import { cacheShort, quietShort, waitingLevel, waitingShort } from './views/format';
 import { listView } from './views/list';
 import { usageFooter } from './views/usage';
 import type { Actions } from './views/types';
@@ -22,7 +22,7 @@ const root = document.getElementById('root') as HTMLElement;
 
 type View = { readonly mode: 'list' } | { readonly mode: 'detail'; readonly id: string };
 
-let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [], usage: null, theme: 'system' };
+let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [], usage: null, theme: 'system', costToday: null };
 let view: View = { mode: 'list' };
 let collapsed = false;
 let confirmQuit = false;
@@ -178,7 +178,7 @@ function render(): void {
   const scroll = document.createElement('div');
   scroll.className = 'scroll';
   scroll.append(...rest);
-  const footer = usageFooter(snap.usage);
+  const footer = usageFooter(snap.usage, Date.now(), snap.costToday);
   root.replaceChildren(...(head ? [head] : []), scroll, ...(footer ? [footer] : []));
   // Re-renders happen several times a second: keep the user's place, but
   // start at the top when they switch between the list and an agent.
@@ -233,6 +233,11 @@ setInterval(() => {
     el.hidden = text === null;
     el.textContent = text ?? '';
     el.className = `wait ${waitingLevel(since, Date.now())}`.trim();
+  });
+  root.querySelectorAll<HTMLElement>('[data-quiet]').forEach((el) => {
+    const text = quietShort(Number(el.dataset.quiet), Date.now());
+    el.hidden = text === null;
+    el.textContent = text ?? '';
   });
   root.querySelectorAll<HTMLElement>('[data-cache-expires]').forEach((el) => {
     const text = cacheShort(Number(el.dataset.cacheExpires), true, Date.now());

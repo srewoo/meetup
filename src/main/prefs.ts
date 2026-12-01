@@ -28,10 +28,12 @@ export interface Prefs {
   readonly position: WindowPos | null;
   /** Start meetUp at login (and restart it after a crash, on macOS). */
   readonly openAtLogin: boolean;
+  /** System notification when an agent needs you while the widget can't be seen. */
+  readonly notifyNeedsYou: boolean;
 }
 
 /** replyBox off by default: while a reply is held, VS Code shows the agent as still running. */
-export const DEFAULTS: Prefs = { replyBox: false, holdSeconds: HOLD_SECONDS, theme: 'system', width: 'compact', position: null, openAtLogin: true };
+export const DEFAULTS: Prefs = { replyBox: false, holdSeconds: HOLD_SECONDS, theme: 'system', width: 'compact', position: null, openAtLogin: true, notifyNeedsYou: true };
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
@@ -54,6 +56,7 @@ export function parsePrefs(raw: unknown): Prefs {
     width: oneOf<WidthChoice>(r.width, ['compact', 'comfortable', 'wide'], DEFAULTS.width),
     position: positionFrom(r.position),
     openAtLogin: typeof r.openAtLogin === 'boolean' ? r.openAtLogin : DEFAULTS.openAtLogin,
+    notifyNeedsYou: typeof r.notifyNeedsYou === 'boolean' ? r.notifyNeedsYou : DEFAULTS.notifyNeedsYou,
   };
 }
 
