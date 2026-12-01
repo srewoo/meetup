@@ -36,7 +36,7 @@ afterPack: build/afterPack.cjs
 # `npm run dist:mac` packages the already-installed (macOS) Electron via
 # -c.electronDist instead of downloading it again. The Windows build downloads
 # the matching win32-x64 Electron once and caches it.
-electronVersion: 33.2.1
+electronVersion: 45.3.3
 
 mac:
   target:

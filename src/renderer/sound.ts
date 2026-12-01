@@ -7,7 +7,7 @@ let ctx: AudioContext | null = null;
 const PEAK_VOLUME = 0.22;
 
 function tone(freq: number, start: number, duration: number): void {
-  if (!ctx) ctx = new AudioContext();
+  ctx ??= new AudioContext();
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = 'sine';

@@ -8,20 +8,19 @@ import { z } from 'zod';
 const name = z.string().min(1).max(200);
 const word = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
 const count = z.number().int().min(0).max(100_000_000);
-const ms = z.number().finite().min(0).max(1e11);
+const ms = z.number().min(0).max(1e11);
 
 /** Opened with shell.openExternal, so only plain https links are accepted. */
 export const prUrlSchema = z
-  .string()
-  .max(500)
   .url()
+  .max(500)
   .refine((u) => u.startsWith('https://'), 'https only');
 
 export const sessionStatsSchema = z
   .object({
     /** /rename name of the session. */
     name: name.optional(),
-    cost_usd: z.number().finite().min(0).max(1_000_000).optional(),
+    cost_usd: z.number().min(0).max(1_000_000).optional(),
     duration_ms: ms.optional(),
     api_duration_ms: ms.optional(),
     lines_added: count.optional(),

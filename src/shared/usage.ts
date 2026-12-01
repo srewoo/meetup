@@ -7,19 +7,19 @@ import { sessionStatsSchema } from './sessionStats';
 
 const windowSchema = z
   .object({
-    used_percentage: z.number().finite().min(0).max(1000),
+    used_percentage: z.number().min(0).max(1000),
     /** Unix epoch seconds. */
     resets_at: z.number().int().positive(),
   })
-  .passthrough();
+  .loose();
 
 /** Monthly (or other period) spend cap on API / Enterprise plans. */
 const spendSchema = z
   .object({
-    used_percentage: z.number().finite().min(0).max(1000),
+    used_percentage: z.number().min(0).max(1000),
     resets_at: z.number().int().positive(),
-    used_usd: z.number().finite().min(0).max(1e9).optional(),
-    limit_usd: z.number().finite().min(0).max(1e9).optional(),
+    used_usd: z.number().min(0).max(1e9).optional(),
+    limit_usd: z.number().min(0).max(1e9).optional(),
     period: z.string().regex(/^[a-z_]{1,20}$/).optional(),
   })
   .strict();
@@ -27,7 +27,7 @@ const spendSchema = z
 /** One session's context-window fill, also from the status line. */
 const contextSchema = z
   .object({
-    used_percentage: z.number().finite().min(0).max(100),
+    used_percentage: z.number().min(0).max(100),
     window_size: z.number().int().positive().max(100_000_000),
     model: z.string().regex(/^[A-Za-z0-9._:@\-[\]]{1,100}$/).optional(),
   })
@@ -46,7 +46,7 @@ export const usageReportSchema = z
         seven_day: windowSchema.optional(),
         spend_limit: spendSchema.optional().catch(undefined),
       })
-      .passthrough()
+      .loose()
       .optional(),
     context: contextSchema.optional(),
     /** Per-session facts (cost, cache, PR…); needs session_id to be used. */

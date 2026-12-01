@@ -1,4 +1,5 @@
-import { BLOCKING, type HostInfo } from '../shared/hookEvent';
+import { BLOCKING } from '../shared/brokerReply';
+import type { HostInfo } from '../shared/hookEvent';
 
 // Decides how hook.js handles an event: fire-and-forget, or hold for the user.
 

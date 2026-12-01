@@ -91,6 +91,8 @@ export function createTray(deps: TrayDeps): Tray {
 
   const menu = (): Menu => {
     const status = deps.hookStatus();
+    // buildFromTemplate is Electron's own factory for Menu; the rule can't see that.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
     return Menu.buildFromTemplate([
       { label: statusLabel(deps), enabled: false },
       { type: 'separator' },

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // Validates what hook.js forwards to the app. The outer envelope is ours and is
-// strict. The inner Claude Code payload uses passthrough() on purpose: Claude
+// strict. The inner Claude Code payload uses loose() on purpose: Claude
 // Code adds fields between versions, and rejecting unknown fields there would
 // silently break the widget on every upgrade. We only read the fields below.
 
@@ -48,7 +48,7 @@ export const hookPayloadSchema = z
     // PostModelSwitch: model id switched to (normalised like `model`).
     to_model: z.unknown().optional(),
   })
-  .passthrough();
+  .loose();
 
 export type HookPayload = z.infer<typeof hookPayloadSchema>;
 
@@ -94,20 +94,5 @@ export const askQuestionInputSchema = z.object({
 
 export type AskQuestionInput = z.infer<typeof askQuestionInputSchema>;
 
-/** Response body the server returns to hook.js for blocking prompts. */
-export const brokerReplySchema = z
-  .object({
-    resolution: z.enum(['allow', 'deny', 'answer', 'reply', 'handoff']),
-    answers: z.record(z.string()).optional(),
-    /** deny: optional instruction for Claude. reply: the user's message. */
-    message: z.string().max(8000).optional(),
-  })
-  .strict();
-
-export type BrokerReply = z.infer<typeof brokerReplySchema>;
-
-export const BLOCKING = {
-  permission: 'PermissionRequest',
-  question: 'AskUserQuestion',
-  reply: 'Stop',
-} as const;
+// Lives in brokerReply.ts so hook.js can import it without the schemas above.
+export { BLOCKING, brokerReplySchema, type BrokerReply } from './brokerReply';

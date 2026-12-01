@@ -48,7 +48,7 @@ describe('installStatusLine', () => {
 
   it('works with no status line at all', () => {
     const next = installStatusLine({}, APP, SCRIPT);
-    expect(String((next.statusLine as { command: string }).command)).toContain(`'${NO_ORIGINAL}'`);
+    expect((next.statusLine as { command: string }).command).toContain(`'${NO_ORIGINAL}'`);
   });
 });
 

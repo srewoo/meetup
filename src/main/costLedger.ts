@@ -17,8 +17,8 @@ const SAVE_DELAY_MS = 5_000;
 const fileSchema = z
   .object({
     day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    totalUsd: z.number().finite().min(0).max(1e7),
-    sessions: z.record(z.string().max(200), z.number().finite().min(0).max(1e7)),
+    totalUsd: z.number().min(0).max(1e7),
+    sessions: z.record(z.string().max(200), z.number().min(0).max(1e7)),
   })
   .strict();
 
@@ -37,6 +37,7 @@ export class CostLedger {
   /** Last reported running total per session (kept across days, bounded). */
   private readonly last = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
+  private dirty = false;
 
   constructor(
     private readonly file: string | null = COST_FILE,
@@ -58,6 +59,7 @@ export class CostLedger {
     if (this.last.size > MAX_TRACKED) this.last.delete(this.last.keys().next().value as string);
     if (delta <= 0) return false;
     this.total += delta;
+    this.dirty = true;
     this.scheduleSave();
     return true;
   }
@@ -72,7 +74,8 @@ export class CostLedger {
   flush(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    if (this.file) this.save(this.file);
+    if (this.file && this.dirty) this.save(this.file);
+    this.dirty = false;
   }
 
   private rollDay(): void {

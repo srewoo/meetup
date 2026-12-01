@@ -91,7 +91,7 @@ export class PromptBroker {
 
   resolve(sessionId: string, promptId: string, resolution: PromptResolution): boolean {
     const w = this.waiting.get(promptId);
-    if (!w || w.sessionId !== sessionId || !VALID[resolution.kind].has(w.kind)) return false;
+    if (w?.sessionId !== sessionId || !VALID[resolution.kind].has(w.kind)) return false;
     w.finish(toReply(resolution));
     return true;
   }

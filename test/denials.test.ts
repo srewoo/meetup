@@ -3,7 +3,7 @@ import { SessionStore } from '../src/main/sessionStore';
 import { envelopeSchema, type Envelope, type HookPayload } from '../src/shared/hookEvent';
 
 const ev = (hook_event_name: string, extra: Partial<HookPayload> = {}): Envelope => ({
-  payload: { session_id: 's1', hook_event_name, cwd: '/tmp/demo', ...extra } as HookPayload,
+  payload: { session_id: 's1', hook_event_name, cwd: '/tmp/demo', ...extra },
   host: {},
 });
 const pre = (id: string, command: string, extra: Partial<HookPayload> = {}): Envelope =>

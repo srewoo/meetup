@@ -6,7 +6,7 @@ import { contextText } from '../src/renderer/views/meta';
 import type { Envelope, HookPayload } from '../src/shared/hookEvent';
 
 const ev = (hook_event_name: string, extra: Partial<HookPayload> = {}): Envelope => ({
-  payload: { session_id: 's1', hook_event_name, cwd: '/tmp/demo', transcript_path: '/t.jsonl', ...extra } as HookPayload,
+  payload: { session_id: 's1', hook_event_name, cwd: '/tmp/demo', transcript_path: '/t.jsonl', ...extra },
   host: {},
 });
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

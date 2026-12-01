@@ -60,3 +60,11 @@ describe('CostLedger', () => {
     expect(new CostLedger(file).today()).toBeNull();
   });
 });
+
+describe('CostLedger file writes', () => {
+  it('does not write the file when nothing changed', () => {
+    const file = tmpFile();
+    new CostLedger(file).flush();
+    expect(() => readFileSync(file)).toThrow();
+  });
+});

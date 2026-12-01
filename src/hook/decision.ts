@@ -1,4 +1,4 @@
-import type { BrokerReply } from '../shared/hookEvent';
+import type { BrokerReply } from '../shared/brokerReply';
 
 // Pure translation from the widget's decision to Claude Code's hook output
 // contract. Returning null means "print nothing": Claude Code then falls back

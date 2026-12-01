@@ -7,7 +7,7 @@ import type { Envelope, HookPayload } from '../src/shared/hookEvent';
 // denials, model switches, notification types, permission modes, start/end reasons.
 
 const ev = (hook_event_name: string, extra: Partial<HookPayload> = {}): Envelope => ({
-  payload: { session_id: 's1', hook_event_name, cwd: '/tmp/demo', ...extra } as HookPayload,
+  payload: { session_id: 's1', hook_event_name, cwd: '/tmp/demo', ...extra },
   host: {},
 });
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

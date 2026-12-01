@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prUrlSchema } from '../shared/sessionStats';
 import { THEMES, type Theme } from '../shared/theme';
 import { jumpTo } from './focus';
+import { log } from './logger';
 import type { PromptBroker } from './promptBroker';
 import type { SessionStore } from './sessionStore';
 import { fitHeight } from './window';
@@ -34,7 +35,7 @@ const resolutionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('answer'), answers: z.record(z.string().max(2000), z.string().min(1).max(4000)) }).strict(),
   z.object({ kind: z.literal('reply'), text: z.string().trim().min(1).max(8000) }).strict(),
 ]);
-const resolveArgs = z.tuple([sessionId, z.string().uuid(), resolutionSchema]);
+const resolveArgs = z.tuple([sessionId, z.uuid(), resolutionSchema]);
 const pinArgs = z.tuple([sessionId, z.boolean()]);
 const copyRuleArgs = z.tuple([sessionId, z.string().min(1).max(400)]);
 
@@ -75,10 +76,13 @@ export function registerIpc(win: BrowserWindow, store: SessionStore, broker: Pro
   // so the renderer can't use this to put arbitrary text on the clipboard.
   ipcMain.on(CHANNELS.copyRule, (e, ...args: unknown[]) => {
     const parsed = copyRuleArgs.safeParse(args);
-    if (fromWidget(e) && parsed.success && store.hasDenialRule(...parsed.data)) clipboard.writeText(parsed.data[1]);
+    if (fromWidget(e) && parsed.success && store.hasDenialRule(...parsed.data)) {
+      // Async since Electron 45; a failed copy is logged, never an unhandled rejection.
+      void clipboard.writeText(parsed.data[1]).catch((err: unknown) => log.warn('copy to clipboard failed', { error: String(err) }));
+    }
   });
   ipcMain.on(CHANNELS.height, (e, h: unknown) => {
-    const parsed = z.number().finite().safeParse(h);
+    const parsed = z.number().safeParse(h);
     if (fromWidget(e) && parsed.success) fitHeight(win, parsed.data);
   });
   ipcMain.on(CHANNELS.hide, (e) => {

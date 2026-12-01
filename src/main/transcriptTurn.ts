@@ -60,8 +60,8 @@ export function transcriptStateFromJsonl(content: string): Omit<TranscriptState,
       continue; // first line of the tail is usually cut in half
     }
     if (typeof entry !== 'object' || entry === null) continue;
-    turn ??= turnOf(entry as Entry);
-    cwd ??= cwdOf(entry as Entry);
+    turn ??= turnOf(entry);
+    cwd ??= cwdOf(entry);
   }
   return { turnEndedAt: turn?.kind === 'ended' ? turn.at : null, turnOpen: turn?.kind === 'open', cwd };
 }

@@ -24,6 +24,6 @@ export function decodeOriginal(arg: string | undefined): Record<string, unknown>
 
 /** Shell command the original status line ran, if it was a command one. */
 export function originalCommand(original: Record<string, unknown> | null): string | null {
-  if (!original || original.type !== 'command' || typeof original.command !== 'string') return null;
+  if (original?.type !== 'command' || typeof original.command !== 'string') return null;
   return original.command.trim() ? original.command : null;
 }

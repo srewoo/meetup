@@ -5,7 +5,7 @@ import type { Envelope, HookPayload } from '../src/shared/hookEvent';
 import { waitingLevel, waitingShort } from '../src/renderer/views/format';
 
 const ev = (hook_event_name: string, extra: Partial<HookPayload> = {}, id = 's1'): Envelope => ({
-  payload: { session_id: id, hook_event_name, cwd: '/tmp/demo', ...extra } as HookPayload,
+  payload: { session_id: id, hook_event_name, cwd: '/tmp/demo', ...extra },
   host: {},
 });
 
