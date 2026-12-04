@@ -10,7 +10,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: 'clippy, rustfmt' }
       - run: npm ci
+      # Native hook binaries: lint, unit tests, then a release build so the
+      # parity / end-to-end tests below compare them with hook.js.
+      - run: cargo fmt --check --manifest-path native/Cargo.toml
+      - run: cargo clippy --locked --all-targets --manifest-path native/Cargo.toml -- -D warnings
+      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: cargo build --locked --release --manifest-path native/Cargo.toml
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

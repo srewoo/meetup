@@ -22,10 +22,11 @@ const root = document.getElementById('root') as HTMLElement;
 
 type View = { readonly mode: 'list' } | { readonly mode: 'detail'; readonly id: string };
 
-let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [], usage: null, theme: 'system', costToday: null };
+let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [], usage: null, theme: 'system', costToday: null, surface: 'classic' };
 let view: View = { mode: 'list' };
 let collapsed = false;
 let confirmQuit = false;
+let menuOpen = false;
 let muted = readMuted();
 /** Repo groups the user closed, and whether "Earlier" is open. UI-only state. */
 const closedGroups = new Set<string>();
@@ -81,6 +82,7 @@ const actions: Actions = {
   jump: (id) => api.jumpToSession(id),
   toggleCollapsed: () => ((collapsed = !collapsed), render()),
   toggleMuted: () => ((muted = !muted), writeMuted(muted), render()),
+  toggleMenu: () => ((menuOpen = !menuOpen), render()),
   // Main saves it, applies it, and pushes a snapshot with the new theme.
   cycleTheme: () => api.setTheme(nextTheme(snap.theme)),
   hide: () => api.hideWindow(),
@@ -88,6 +90,7 @@ const actions: Actions = {
   clearContractWarning: () => api.clearContractWarning(),
   askQuit: () => {
     confirmQuit = true;
+    menuOpen = false;
     view = { mode: 'list' };
     render();
     root.querySelector<HTMLElement>('[aria-label="Cancel quit"]')?.focus(); // Enter won't quit by accident
@@ -169,11 +172,13 @@ let scrollScreen = '';
 
 function render(): void {
   syncAnimationClock();
+  document.body.dataset.surface = snap.surface;
   const restoreFocus = captureFocus();
   const prevScroll = root.querySelector<HTMLElement>('.scroll')?.scrollTop ?? 0;
   const active = view.mode === 'detail' ? snap.sessions.find((s) => s.id === (view as { id: string }).id) : undefined;
   if (view.mode === 'detail' && !active) view = { mode: 'list' };
-  const [head, ...rest] = active ? detailView(active, actions) : listView(snap, { collapsed, muted, confirmQuit, closedGroups, showEarlier }, actions);
+  if (active) menuOpen = false; // the menu belongs to the list header
+  const [head, ...rest] = active ? detailView(active, actions) : listView(snap, { collapsed, muted, confirmQuit, menuOpen, closedGroups, showEarlier }, actions);
   // Header and usage footer stay fixed; everything between them scrolls.
   const scroll = document.createElement('div');
   scroll.className = 'scroll';
@@ -197,7 +202,10 @@ function render(): void {
 function reportHeight(): void {
   const scroll = root.querySelector<HTMLElement>('.scroll');
   const hidden = scroll ? scroll.scrollHeight - scroll.clientHeight : 0;
-  api.setContentHeight(root.getBoundingClientRect().height + hidden + 16);
+  // Body padding frames the classic CSS panel; a native window has none.
+  const style = getComputedStyle(document.body);
+  const frame = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  api.setContentHeight(root.getBoundingClientRect().height + hidden + frame);
 }
 
 /**
@@ -254,7 +262,10 @@ setInterval(() => {
 }, 60_000);
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && confirmQuit) actions.cancelQuit();
+  if (e.key === 'Escape' && menuOpen) {
+    actions.toggleMenu();
+    root.querySelector<HTMLElement>('.more-btn')?.focus();
+  } else if (e.key === 'Escape' && confirmQuit) actions.cancelQuit();
   else if (e.key === 'Escape' && view.mode === 'detail') actions.back();
 });
 

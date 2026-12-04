@@ -17,7 +17,7 @@ describe('prefs', () => {
 
   it('round-trips and ignores junk values', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'meetup-prefs-')), 'prefs.json');
-    const custom = { replyBox: true, holdSeconds: 60, theme: 'light', width: 'wide', position: { x: -1200, y: 40 }, openAtLogin: false, notifyNeedsYou: false } as const;
+    const custom = { replyBox: true, holdSeconds: 60, theme: 'light', width: 'wide', position: { x: -1200, y: 40 }, openAtLogin: false, notifyNeedsYou: false, translucent: true } as const;
     savePrefs(custom, file);
     expect(loadPrefs(file)).toEqual(custom);
     writeFileSync(file, '{"replyBox":"yes"}');
@@ -25,7 +25,7 @@ describe('prefs', () => {
   });
 
   it('rejects values outside the allowed choices', () => {
-    expect(parsePrefs({ holdSeconds: 7, theme: 'neon', width: 9000, position: { x: 1.5, y: 2 }, openAtLogin: 'yes', notifyNeedsYou: 1 })).toEqual(DEFAULTS);
+    expect(parsePrefs({ holdSeconds: 7, theme: 'neon', width: 9000, position: { x: 1.5, y: 2 }, openAtLogin: 'yes', notifyNeedsYou: 1, translucent: 'on' })).toEqual(DEFAULTS);
     expect(parsePrefs({ position: { x: 1e9, y: 0 } }).position).toBeNull();
     expect(parsePrefs(null)).toEqual(DEFAULTS);
   });

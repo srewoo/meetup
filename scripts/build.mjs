@@ -28,4 +28,5 @@ cpSync('src/renderer/facts.css', 'dist/renderer/facts.css');
 // Windows tray icon (macOS uses a text-only menu-bar item).
 mkdirSync('dist/assets', { recursive: true });
 cpSync('build/icon.png', 'dist/assets/tray.png');
+await import('./build-native.mjs');
 console.log('meetUp built → dist/');

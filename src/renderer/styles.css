@@ -3,6 +3,9 @@
      the light theme below only redefines tokens. Text tokens are checked for
      WCAG AA contrast (≥ 4.5:1) against the surfaces by test/contrast.test.ts. */
   --bg: rgba(20, 20, 21, 0.97);
+  /* Header/footer tint over the native frosted material (glass surface).
+     88% keeps --muted ≥ 4.5:1 even over a pure-white desktop. */
+  --bg-glass: rgba(20, 20, 21, 0.88);
   --card: #1d1d1f;
   --card-hover: #242427;
   --sunken: rgba(0, 0, 0, 0.35);
@@ -34,6 +37,11 @@
   --chip-opus: #f5a76c;
   --chip-sonnet: #7cb8ff;
   --chip-haiku: #5fd4b8;
+  /* Three-step type scale: primary / secondary / meta. Weight (500–700)
+     carries any finer hierarchy, never a fourth size. */
+  --fs-1: 13px;
+  --fs-2: 11.5px;
+  --fs-3: 10.5px;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Cascadia Mono', monospace;
   color-scheme: dark;
 }
@@ -44,6 +52,7 @@
 @media (prefers-color-scheme: light) {
   :root {
     --bg: rgba(250, 250, 251, 0.97);
+    --bg-glass: rgba(250, 250, 251, 0.88);
     --card: #ffffff;
     --card-hover: #f2f2f4;
     --sunken: rgba(0, 0, 0, 0.04);
@@ -83,7 +92,7 @@
 
 html, body {
   background: transparent;
-  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'Helvetica Neue', sans-serif;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'Helvetica Neue', sans-serif;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -112,18 +121,25 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 /* ── Header ───────────────────────────────────────────── */
 .header {
   display: flex; align-items: center; gap: 7px;
-  padding: 9px 10px 9px 12px;
+  padding: 6px 6px 6px 12px;
   -webkit-app-region: drag;
 }
-.header .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 8px var(--lime); }
-.header .dot.idle { background: var(--faint); box-shadow: none; }
+/* Lime is reserved for "needs you" (and the primary button). Working is neutral. */
+/* State classes are prefixed (pulse-*) so they never pick up a component's
+   styles: a bare "quiet" once matched the .quiet badge and stretched the dot. */
+.header .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-soft); }
+.header .dot.pulse-needs { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+.header .dot.pulse-idle { background: var(--faint); }
 .header .dot.live { animation: pulse 1.6s ease-in-out infinite; }
-.header .name { font-weight: 650; font-size: 12.5px; letter-spacing: -0.01em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header .name { font-weight: 650; font-size: var(--fs-1); letter-spacing: -0.01em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header .count { color: var(--muted); font-weight: 600; }
 .header .spacer { flex: 1; }
 .header .actions { display: flex; gap: 2px; -webkit-app-region: no-drag; }
-.icon-btn { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
-.icon-btn:hover { background: var(--wash-2); color: var(--text); }
+/* Hit targets: 28px in the header, 24px (WCAG 2.2 AA minimum) in rows. */
+.icon-btn { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--muted); transition: background 120ms ease, color 120ms ease; }
+.icon-btn:hover, .icon-btn[aria-expanded='true'] { background: var(--wash-2); color: var(--text); }
+.icon-btn:active { transform: translateY(1px); }
+.row .icon-btn { width: 24px; height: 24px; border-radius: 6px; }
 .icon-btn svg { width: 13px; height: 13px; }
 .back-btn { -webkit-app-region: no-drag; }
 
@@ -136,10 +152,10 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* ── List ─────────────────────────────────────────────── */
-.list { padding: 0 6px 6px; display: flex; flex-direction: column; gap: 4px; }
+.list { padding: 0 6px 6px; display: flex; flex-direction: column; gap: 6px; }
 .row {
   display: flex; gap: 10px; align-items: flex-start;
-  padding: 9px 8px 9px 9px; border-radius: 10px;
+  padding: 10px 6px 11px 10px; border-radius: 10px;
   background: var(--card); cursor: pointer;
   transition: background 120ms ease;
 }
@@ -147,14 +163,14 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .row.needs-you { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .row .body { flex: 1; min-width: 0; }
 .row .title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.row .title { flex: 1; min-width: 0; text-align: left; font-weight: 650; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .title { flex: 1; min-width: 0; text-align: left; font-weight: 650; font-size: var(--fs-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Model chip: family-tinted pill. Hues stay away from lime, which means "needs you". */
 .model-chip {
   --chip: var(--chip-fallback);
   flex: none; display: inline-flex; align-items: center; gap: 4px;
   padding: 1px 6px 1px 5px; border-radius: 999px;
-  font-size: 9.5px; font-weight: 650; letter-spacing: 0.01em; line-height: 14px; white-space: nowrap;
+  font-size: var(--fs-3); font-weight: 650; letter-spacing: 0.01em; line-height: 15px; white-space: nowrap;
   color: var(--chip);
   background: color-mix(in srgb, var(--chip) 14%, transparent);
   box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--chip) 35%, transparent);
@@ -165,40 +181,40 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .model-chip.sonnet { --chip: var(--chip-sonnet); }
 .model-chip.haiku { --chip: var(--chip-haiku); }
 .header .model-chip { margin-left: 6px; }
-.status { color: var(--muted); font-size: 11.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { color: var(--muted); font-size: var(--fs-2); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.hl { color: var(--accent-text); font-weight: 600; }
-.progress-label { color: var(--accent-text); font-size: 10.5px; font-weight: 700; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.progress-label.muted { color: var(--faint); }
-.bar { height: 3px; border-radius: 3px; background: var(--wash-2); margin-top: 5px; overflow: hidden; }
-.bar > i { display: block; height: 100%; background: var(--lime); border-radius: 3px; transition: width 300ms ease; }
+.progress-label { color: var(--text-soft); font-size: var(--fs-3); font-weight: 650; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { height: 3px; border-radius: 3px; background: var(--wash-2); margin-top: 4px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--text-soft); border-radius: 3px; transition: width 300ms ease; }
 .bar.indeterminate > i { width: 30%; animation: slide 1.3s ease-in-out infinite; }
-.row .side { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.row .side { display: flex; flex-direction: column; gap: 2px; align-items: center; margin-top: -3px; }
 
 /* Robot avatars live in robot.css */
 
 /* ── Prompt cards ─────────────────────────────────────── */
-.prompt { margin-top: 8px; padding: 8px; border-radius: 8px; background: var(--sunken); cursor: default; }
-.prompt .q { font-weight: 600; font-size: 12px; margin-bottom: 6px; }
+.prompt { margin-top: 10px; padding: 8px; border-radius: 8px; background: var(--sunken); cursor: default; }
+.prompt .q { font-weight: 600; font-size: var(--fs-2); margin-bottom: 6px; }
 /* Commands wrap at natural break points and show ~8 lines before scrolling. */
-.prompt .code { font-family: var(--mono); font-size: 11.5px; line-height: 1.45; color: var(--text-soft); background: var(--wash-1); padding: 6px 7px; border-radius: 5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 136px; overflow: auto; user-select: text; }
+.prompt .code { font-family: var(--mono); font-size: var(--fs-2); line-height: 1.45; color: var(--text-soft); background: var(--wash-1); padding: 6px 7px; border-radius: 5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 136px; overflow: auto; user-select: text; }
 .prompt .btns { display: flex; gap: 6px; margin-top: 7px; align-items: center; }
-.btn { padding: 5px 11px; border-radius: 6px; font-weight: 650; font-size: 11.5px; background: var(--wash-2); }
+.btn { padding: 5px 11px; border-radius: 6px; font-weight: 650; font-size: var(--fs-2); background: var(--wash-2); transition: background 120ms ease, filter 120ms ease; }
 .btn:hover { background: var(--wash-3); }
+.btn:active { transform: translateY(1px); }
 .btn.primary { background: var(--lime); color: var(--on-accent); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.option { display: block; width: 100%; text-align: left; margin-top: 4px; font-weight: 500; padding: 6px 8px; }
 .btn.option.selected { background: var(--lime-dim); box-shadow: inset 0 0 0 1px var(--accent-text); }
-.btn.option small { display: block; color: var(--muted); font-size: 10.5px; margin-top: 1px; }
+.btn.option small { display: block; color: var(--muted); font-size: var(--fs-3); margin-top: 1px; }
 .field {
   width: 100%; margin-top: 6px; padding: 6px 8px; border-radius: 6px;
   border: 1px solid var(--wash-3); background: var(--wash-1);
-  color: var(--text); font: inherit; font-size: 12px; user-select: text; outline: none;
+  color: var(--text); font: inherit; font-size: var(--fs-2); user-select: text; outline: none;
 }
 .field::placeholder { color: var(--faint); }
 .field:focus { border-color: var(--focus); background: var(--wash-2); }
 .qblock + .qblock { margin-top: 10px; }
-.prompt.reply .said { color: var(--text-soft); font-size: 11.5px; line-height: 1.4; font-style: italic; max-height: 46px; overflow: hidden; }
-.handoff { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.prompt.reply .said { color: var(--text-soft); font-size: var(--fs-2); line-height: 1.4; font-style: italic; max-height: 46px; overflow: hidden; }
+.handoff { margin-left: auto; color: var(--muted); font-size: var(--fs-3); white-space: nowrap; }
 .handoff:hover { color: var(--text); }
 
 /* ── Detail ───────────────────────────────────────────── */
@@ -206,13 +222,13 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .detail .hero { display: flex; gap: 10px; align-items: flex-start; padding: 2px 2px 10px; }
 .detail .hero .body { flex: 1; min-width: 0; }
 .detail .hero .title {
-  font-weight: 700; font-size: 13.5px;
+  font-weight: 700; font-size: var(--fs-1);
   /* Long prompts wrap to two lines, then ellipsis, instead of overflowing the panel. */
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   overflow: hidden; overflow-wrap: anywhere;
 }
 .steps { list-style: none; display: flex; flex-direction: column; gap: 5px; padding: 8px 4px; border-top: 1px solid var(--line); }
-.steps li { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); }
+.steps li { display: flex; gap: 8px; align-items: center; font-size: var(--fs-2); color: var(--muted); }
 .steps li.running { color: var(--text); font-weight: 600; }
 .steps li.done { color: var(--text-soft); }
 .steps li.failed { color: var(--danger); }
@@ -221,25 +237,25 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .steps .mark { width: 13px; height: 13px; flex: none; display: grid; place-items: center; }
 .steps .mark svg { width: 13px; height: 13px; }
 .steps .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid var(--faint); border-top-color: var(--lime); animation: spin 0.8s linear infinite; }
-.terminal { margin-top: 6px; background: var(--terminal); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font-family: var(--mono); font-size: 10.5px; }
-.terminal .tlabel { font-family: -apple-system, 'Segoe UI', sans-serif; color: var(--muted); font-size: 10px; font-weight: 600; margin-bottom: 4px; }
+.spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid var(--faint); border-top-color: var(--text); animation: spin 0.8s linear infinite; }
+.terminal { margin-top: 6px; background: var(--terminal); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font-family: var(--mono); font-size: var(--fs-3); }
+.terminal .tlabel { font-family: -apple-system, 'Segoe UI', sans-serif; color: var(--muted); font-size: var(--fs-3); font-weight: 600; margin-bottom: 4px; }
 .terminal .cmd { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.terminal .cmd b { color: var(--accent-text); font-weight: 600; }
+.terminal .cmd b { color: var(--muted); font-weight: 600; }
 .terminal .out { color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Helpers (subagents) ──────────────────────────────── */
 .helper-section { border-top: 1px solid var(--line); padding: 8px 2px 4px; display: flex; flex-direction: column; gap: 8px; }
-.helper-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; }
+.helper-head { display: flex; align-items: center; gap: 6px; font-size: var(--fs-2); min-width: 0; }
 .helper-head .htype { font-weight: 700; flex: none; }
 .helper-head .hlabel { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.helper-block > .status { padding-left: 24px; font-size: 10.5px; }
+.helper-block > .status { padding-left: 24px; font-size: var(--fs-3); }
 .helper-block .steps { border-top: 0; padding: 4px 0 0 24px; gap: 3px; }
-.helper-block .steps li { font-size: 10.5px; }
+.helper-block .steps li { font-size: var(--fs-3); }
 
 /* ── Quit confirmation ────────────────────────────────── */
 .confirm { margin: 0 6px 6px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--danger-line); }
-.confirm .q { font-weight: 650; font-size: 12.5px; margin-bottom: 3px; }
+.confirm .q { font-weight: 650; font-size: var(--fs-1); margin-bottom: 3px; }
 .confirm .status { white-space: normal; line-height: 1.4; }
 .confirm .btns { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .btn.danger { background: var(--danger); color: var(--on-danger); }
@@ -247,14 +263,14 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 
 /* ── Setup card ───────────────────────────────────────── */
 .setup { margin: 0 6px 6px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.setup .q { font-weight: 650; font-size: 12.5px; margin-bottom: 3px; }
+.setup .q { font-weight: 650; font-size: var(--fs-1); margin-bottom: 3px; }
 .setup .status { white-space: normal; line-height: 1.4; }
 .setup .btns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-.setup .hint { color: var(--faint); font-size: 10.5px; }
+.setup .hint { color: var(--faint); font-size: var(--fs-3); }
 
 /* ── Empty / banner ───────────────────────────────────── */
-.empty { padding: 4px 14px 14px; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 11.5px; }
-.banner { margin: 0 6px 6px; padding: 7px 9px; border-radius: 8px; background: var(--danger-wash); color: var(--danger); font-size: 11px; }
+.empty { padding: 4px 14px 14px; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: var(--fs-2); }
+.banner { margin: 0 6px 6px; padding: 7px 9px; border-radius: 8px; background: var(--danger-wash); color: var(--danger); font-size: var(--fs-2); }
 
 @keyframes pulse { 50% { opacity: 0.35; } }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
@@ -271,7 +287,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .usage {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
   padding: 6px 12px 7px; border-top: 1px solid var(--line);
-  font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-3); color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .usage .u { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
 .usage .u b { color: var(--text-soft); font-weight: 650; }
@@ -279,26 +295,50 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 /* ── Ring gauge (usage footer + context meter) ─────────── */
 .ring { width: 14px; height: 14px; flex: none; }
 .ring .track { fill: none; stroke: var(--wash-3); stroke-width: 2.5; }
-.ring .arc { fill: none; stroke: var(--accent-text); stroke-width: 2.5; stroke-linecap: round; }
+.ring .arc { fill: none; stroke: var(--text-soft); stroke-width: 2.5; stroke-linecap: round; }
 .warn > .ring .arc { stroke: var(--warn); }
 .crit > .ring .arc { stroke: var(--danger); }
 
 /* ── Status row: status text + failure badge + context meter ── */
 .status-row { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 1px; }
 .status-row .status { flex: 1 1 auto; min-width: 0; margin-top: 0; }
-.ctx { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 10px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ctx { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: var(--fs-3); font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ctx .ring { width: 12px; height: 12px; }
 .ctx.crit { color: var(--danger); }
 .fail-badge {
-  flex: none; font-size: 10px; font-weight: 700; color: var(--danger);
+  flex: none; font-size: var(--fs-3); font-weight: 700; color: var(--danger);
   background: var(--danger-wash); border: 1px solid var(--danger-line);
   border-radius: 999px; padding: 0 6px; line-height: 15px;
 }
 .quiet, .silent-badge {
-  flex: none; font-size: 10px; font-weight: 650; color: var(--text-soft);
+  flex: none; font-size: var(--fs-3); font-weight: 650; color: var(--text-soft);
   border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent);
   border-radius: 999px; padding: 0 6px; line-height: 15px; white-space: nowrap;
 }
 .usage .u.cost { margin-left: auto; }
 .status.bad { color: var(--danger); font-weight: 600; }
 .helper-block.failed .htype { color: var(--danger); }
+
+/* ── "More" menu (mute, theme, quit) ──────────────────── */
+.menu { margin: 0 6px 6px; padding: 4px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; }
+.menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px;
+  border-radius: 6px; text-align: left; font-size: var(--fs-2); color: var(--text-soft);
+  transition: background 120ms ease;
+}
+.menu-item:hover { background: var(--wash-2); color: var(--text); }
+.menu-item svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
+.menu-item.danger, .menu-item.danger svg { color: var(--danger); }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* ── Native window surfaces (main/material.ts) ─────────── */
+/* The OS draws the rounded corners and shadow, so the CSS frame goes away. */
+body[data-surface='glass'], body[data-surface='native-solid'] { padding: 0; }
+[data-surface='glass'] .panel, [data-surface='native-solid'] .panel { border: 0; border-radius: 0; box-shadow: none; max-height: 100vh; }
+/* Glass shell, solid content: only the header and footer are frosted; rows
+   and prompts sit on an opaque surface so glanceability never depends on the
+   desktop behind the widget. */
+[data-surface='glass'] .panel { background: transparent; }
+[data-surface='glass'] .header, [data-surface='glass'] .usage { background: var(--bg-glass); }
+[data-surface='glass'] .scroll { background: var(--bg); }
+[data-surface='glass'] .usage { border-top-color: var(--wash-2); }

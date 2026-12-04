@@ -159,7 +159,16 @@ export interface Snapshot {
   readonly theme: Theme;
   /** USD reported by status lines today (local day); null when nothing yet. */
   readonly costToday: number | null;
+  /** How the panel is painted; see main/material.ts. */
+  readonly surface: Surface;
 }
+
+/**
+ * classic: transparent window, CSS-drawn rounded panel (default).
+ * glass: native OS material window, translucent header/footer, solid content.
+ * native-solid: native window while the OS asks to reduce transparency.
+ */
+export type Surface = 'classic' | 'glass' | 'native-solid';
 
 /** What the user decided for a pending prompt (sent renderer → main). */
 export type PromptResolution =

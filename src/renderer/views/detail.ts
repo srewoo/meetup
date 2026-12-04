@@ -16,7 +16,7 @@ import type { Actions } from './types';
 function terminal(s: SessionView): HTMLElement | null {
   if (!s.terminal) return null;
   return h('div', { class: 'terminal' }, [
-    h('div', { class: 'tlabel', text: '▣ Terminal' }),
+    h('div', { class: 'tlabel', text: 'Terminal' }),
     h('div', { class: 'cmd' }, [h('b', { text: '$ ' }), s.terminal.command]),
     h('div', { class: 'out', text: s.terminal.output }),
   ]);
@@ -36,7 +36,7 @@ function denialSection(s: SessionView, a: Actions): HTMLElement | null {
     return h('li', {}, [h('code', { text: d.rule }), h('span', { class: 'n', text: `×${d.count}` }), copy]);
   };
   return h('div', { class: 'denials' }, [
-    h('div', { class: 'tlabel', text: `⊘ Blocked by permissions · ${s.blocked}` }),
+    h('div', { class: 'tlabel', text: `Blocked by permissions · ${s.blocked}` }),
     h('ul', {}, s.denials.map(item)),
     h('div', { class: 'hint', text: 'Add a rule to "permissions.allow" in .claude/settings.json so the agent stops getting refused.' }),
   ]);
@@ -52,7 +52,7 @@ export function detailView(s: SessionView, a: Actions): HTMLElement[] {
     h('div', { class: 'actions' }, [
       s.canJump ? iconButton(icons.jump(), 'Jump to this agent', () => a.jump(s.id)) : null,
       pinButton(s, a, 'this agent'),
-      iconButton(icons.close(), 'Cross off this session', () => {
+      iconButton(icons.archive(), 'Cross off this session', () => {
         a.dismiss(s.id);
         a.back();
       }),

@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron';
 import { join } from 'node:path';
+import { materialWindowOptions } from './material';
 import { keepRightEdge, MARGIN, restorePosition } from './placement';
 import type { WindowPos } from './prefs';
 
@@ -13,6 +14,8 @@ const SAVE_DELAY_MS = 400;
 
 export interface WidgetOptions {
   readonly width: number;
+  /** Native OS material (frosted) window instead of the transparent one. */
+  readonly native: boolean;
   readonly position: WindowPos | null;
   /** Called (debounced) after the user drags the widget somewhere new. */
   readonly onMoved: (pos: WindowPos) => void;
@@ -27,16 +30,15 @@ export function createWidgetWindow(opts: WidgetOptions): BrowserWindow {
     x,
     y,
     frame: false,
-    transparent: true,
     resizable: false,
     movable: true,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    hasShadow: false,
     show: false,
     backgroundColor: '#00000000',
+    ...materialWindowOptions(opts.native),
     webPreferences: {
       preload: join(__dirname, '../preload/preload.js'),
       contextIsolation: true,

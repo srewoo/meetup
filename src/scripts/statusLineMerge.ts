@@ -26,11 +26,11 @@ function carriedArg(command: string): string {
   return ARG_AT_END.exec(command)?.[1] ?? NO_ORIGINAL;
 }
 
-export function buildStatusCommand(runner: Runner, script: string, originalArg: string): string {
+export function buildStatusCommand(runner: Runner, script: string | null, originalArg: string): string {
   return `${runnerPrefix(runner, script)} ${shellQuote(originalArg)} 2>/dev/null || true ${STATUS_MARKER}`;
 }
 
-export function installStatusLine(settings: Settings, runner: Runner, script: string): Settings {
+export function installStatusLine(settings: Settings, runner: Runner, script: string | null): Settings {
   const existing = current(settings);
   const arg = isOurs(existing) ? carriedArg(existing.command) : encodeOriginal(settings.statusLine);
   // Keep the user's padding / refreshInterval etc.; only the command changes.
@@ -47,7 +47,7 @@ export function uninstallStatusLine(settings: Settings): Settings {
 }
 
 /** Ours, and pointing at this exact runner + script. */
-export function isStatusLineInstalled(settings: Settings, runner: Runner, script: string): boolean {
+export function isStatusLineInstalled(settings: Settings, runner: Runner, script: string | null): boolean {
   const existing = current(settings);
   return isOurs(existing) && existing.command.startsWith(`${runnerPrefix(runner, script)} `);
 }

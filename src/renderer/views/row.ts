@@ -12,13 +12,14 @@ import type { Actions } from './types';
 
 export function progressBlock(s: SessionView): HTMLElement[] {
   const hasTasks = s.progressTotal > 0;
-  const label = hasTasks ? `${s.progressDone}/${s.progressTotal} ${s.progressLabel}`.trim() : s.phase === 'working' ? 'Working' : '';
+  // Without a task list the status line already says "Working…"; the bar alone shows motion.
+  const label = hasTasks ? `${s.progressDone}/${s.progressTotal} ${s.progressLabel}`.trim() : '';
   const bar = h('div', { class: `bar ${!hasTasks && s.phase === 'working' ? 'indeterminate' : ''}` }, [h('i')]);
   const fill = bar.firstElementChild as HTMLElement;
   if (hasTasks) fill.style.setProperty('width', `${Math.round((s.progressDone / s.progressTotal) * 100)}%`);
   else if (s.phase === 'done') fill.style.setProperty('width', '100%');
   else if (s.phase !== 'working') fill.style.setProperty('width', '0%');
-  return [label ? h('div', { class: `progress-label ${hasTasks ? '' : 'muted'}`, text: label }) : null, bar].filter(
+  return [label ? h('div', { class: 'progress-label', text: label }) : null, bar].filter(
     (n): n is HTMLElement => n !== null,
   );
 }
@@ -59,7 +60,7 @@ export function row(s: SessionView, a: Actions, inGroup = false): HTMLElement {
     h('div', { class: 'side' }, [
       s.canJump ? iconButton(icons.jump(), `Jump to ${name}`, () => a.jump(s.id)) : null,
       pinButton(s, a, name),
-      iconButton(icons.close(), `Cross off ${name}`, () => a.dismiss(s.id)),
+      iconButton(icons.archive(), `Cross off ${name}`, () => a.dismiss(s.id)),
     ]),
   ]);
 }

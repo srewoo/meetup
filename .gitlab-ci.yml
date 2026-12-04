@@ -18,3 +18,27 @@ verify:
     - npm run lint
     - npm test
     - npm audit --audit-level=high
+
+# Native hook binaries (native/): Rust lint + unit tests, then the parity and
+# end-to-end tests that compare them with hook.js / statusline.js. The verify
+# job above skips those tests because its image has no Rust toolchain.
+native:
+  stage: verify
+  variables:
+    ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo
+  cache:
+    - key: { files: [package-lock.json] }
+      paths: [.npm/]
+    - key: { files: [native/Cargo.lock] }
+      paths: [.cargo/registry/, native/target/]
+  before_script:
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - npm ci --cache .npm --prefer-offline
+  script:
+    - cargo fmt --check --manifest-path native/Cargo.toml
+    - cargo clippy --locked --all-targets --manifest-path native/Cargo.toml -- -D warnings
+    - cargo test --locked --manifest-path native/Cargo.toml
+    - cargo build --locked --release --manifest-path native/Cargo.toml
+    - npx vitest run test/nativeParity.test.ts test/nativeE2E.test.ts test/hookLaunch.test.ts
