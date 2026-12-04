@@ -72,6 +72,16 @@ describe.each([
   };
   const texts = ['text', 'text-soft', 'muted', 'faint', 'accent-text', 'danger'];
 
+  // Glass header/footer: the tint over the worst-case desktop for that theme
+  // (white behind dark, black behind light). Only these texts appear there.
+  const opposite: RGBA = _name === 'dark' ? [255, 255, 255, 1] : [0, 0, 0, 1];
+  const glass = composite(opposite, c('bg-glass'));
+  for (const text of ['text', 'text-soft', 'muted']) {
+    it(`--${text} on the glass header/footer is at least 4.5:1`, () => {
+      expect(ratio(c(text), glass)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
   for (const text of texts) {
     for (const [surface, bg] of Object.entries(surfaces)) {
       it(`--${text} on ${surface} is at least 4.5:1`, () => {

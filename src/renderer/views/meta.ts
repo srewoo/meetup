@@ -1,4 +1,5 @@
 import type { ContextView } from '../../shared/contextWindow';
+import { countLabel } from '../../shared/indicators';
 import type { SessionView } from '../../shared/types';
 import { h } from '../dom';
 import { levelOf, ring } from '../ring';
@@ -31,14 +32,14 @@ function contextMeter(c: ContextView | null): HTMLElement | null {
 function failureBadge(n: number): HTMLElement | null {
   if (n <= 0) return null;
   const text = `${n} tool call${n === 1 ? '' : 's'} failed since your last message`;
-  return h('span', { class: 'fail-badge', text: `✕ ${n}`, title: text, label: text, role: 'img' });
+  return h('span', { class: 'fail-badge', text: countLabel(n, 'failed'), title: text, label: text, role: 'img' });
 }
 
 /** Calls the permission system refused; the detail screen lists allow rules for them. */
 function blockedBadge(n: number): HTMLElement | null {
   if (n <= 0) return null;
   const text = `${n} tool call${n === 1 ? '' : 's'} blocked by permission rules · open for allow rules`;
-  return h('span', { class: 'blocked-badge', text: `⊘ ${n}`, title: text, label: text, role: 'img' });
+  return h('span', { class: 'blocked-badge', text: countLabel(n, 'blocked'), title: text, label: text, role: 'img' });
 }
 
 /** How long the agent has waited on the user; app.ts ticks it every second. */

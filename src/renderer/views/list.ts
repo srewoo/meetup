@@ -1,6 +1,7 @@
 import type { ContractFailure, Snapshot } from '../../shared/types';
 import { avatar } from '../avatar';
 import { h, iconButton } from '../dom';
+import { headerPulse, pulseClass } from '../../shared/indicators';
 import { themeButtonLabel } from '../../shared/theme';
 import { icons } from '../icons';
 import { words } from '../platform';
@@ -13,26 +14,41 @@ import type { Actions, HeaderState } from './types';
 
 export function header(snap: Snapshot, state: HeaderState, a: Actions): HTMLElement {
   const active = snap.sessions.filter((s) => s.phase !== 'ended');
-  const live = active.some((s) => s.phase === 'working' || s.phase === 'needs-you');
+  const pulse = headerPulse(snap.sessions);
+  const more = iconButton(icons.more(), 'More options', a.toggleMenu, 'more-btn');
+  more.setAttribute('aria-expanded', String(state.menuOpen));
+  more.setAttribute('aria-controls', MENU_ID);
   return h('div', { class: 'header' }, [
-    h('span', { class: `dot ${live ? 'live' : active.length ? '' : 'idle'}` }),
+    h('span', { class: `dot ${pulseClass(pulse)}${pulse === 'needs' || pulse === 'live' ? ' live' : ''}` }),
     h('span', { class: 'name', text: 'meetUp' }),
     h('span', { class: 'count', text: String(active.length) }),
     h('span', { class: 'spacer' }),
     h('div', { class: 'actions' }, [
-      iconButton(state.muted ? icons.soundOff() : icons.soundOn(), state.muted ? 'Unmute' : 'Mute', a.toggleMuted),
-      themeButton(snap, a),
+      // Muted is a state worth seeing at a glance, so only that case earns a header slot.
+      state.muted ? iconButton(icons.soundOff(), 'Unmute sounds', a.toggleMuted, 'muted-btn') : null,
       iconButton(state.collapsed ? icons.chevronDown() : icons.chevronUp(), state.collapsed ? 'Expand' : 'Collapse', a.toggleCollapsed),
-      iconButton(icons.close(), 'Quit meetUp', a.askQuit),
+      more,
     ]),
   ]);
 }
 
+const MENU_ID = 'more-menu';
 const THEME_ICON = { system: icons.themeAuto, light: icons.sun, dark: icons.moon } as const;
 
-/** ☀ / ☾ / half-disc for the saved theme; a click moves to the next one. */
-function themeButton(snap: Snapshot, a: Actions): HTMLElement {
-  return iconButton(THEME_ICON[snap.theme](), themeButtonLabel(snap.theme), a.cycleTheme);
+function menuItem(icon: SVGElement, text: string, onClick: () => void, extra = ''): HTMLElement {
+  const btn = h('button', { class: `menu-item ${extra}`.trim(), onClick }, [h('span', { text })]);
+  btn.prepend(icon);
+  return btn;
+}
+
+/** Less frequent settings behind "More": icon + text label, so nothing is guessed from a glyph. */
+export function moreMenu(snap: Snapshot, state: HeaderState, a: Actions): HTMLElement {
+  return h('div', { class: 'menu', role: 'group', label: 'More options' }, [
+    menuItem(state.muted ? icons.soundOn() : icons.soundOff(), state.muted ? 'Unmute sounds' : 'Mute sounds', a.toggleMuted),
+    menuItem(THEME_ICON[snap.theme](), themeButtonLabel(snap.theme), a.cycleTheme),
+    h('div', { class: 'menu-sep', role: 'separator' }),
+    menuItem(icons.power(), 'Quit meetUp…', a.askQuit, 'danger'),
+  ]);
 }
 
 /** Second step of quitting: explicit confirmation inside the widget. */
@@ -71,6 +87,11 @@ export function contractBanner(failures: readonly ContractFailure[], a: Actions)
 
 export function listView(snap: Snapshot, state: HeaderState, a: Actions): HTMLElement[] {
   const out: HTMLElement[] = [header(snap, state, a)];
+  if (state.menuOpen) {
+    const menu = moreMenu(snap, state, a);
+    menu.id = MENU_ID;
+    out.push(menu);
+  }
   if (state.confirmQuit) out.push(quitConfirm(snap, a));
   if (!snap.serverOk) {
     out.push(h('div', { class: 'banner', role: 'alert', text: `Ports ${snap.portRange} are all busy, so meetUp can’t hear agents. Free one (or set MEETUP_PORT) and restart meetUp.` }));

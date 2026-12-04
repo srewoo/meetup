@@ -1,15 +1,18 @@
 import { app } from 'electron';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_HOLD_SECONDS } from '../shared/config';
 import { loadSettings, saveSettings } from '../shared/settingsFile';
 import type { HooksState } from '../shared/types';
-import { buildCommand, hasAnyOurs, installHooks, isInstalled, uninstallHooks, type Runner, type Settings } from '../scripts/settingsMerge';
+import { buildCommand, hasAnyOurs, installHooks, isInstalled, uninstallHooks, type Settings } from '../scripts/settingsMerge';
 import { hasStatusLineOurs, installStatusLine, isStatusLineInstalled, uninstallStatusLine } from '../scripts/statusLineMerge';
 import { hasGitBash, toBashPath } from './gitBash';
+import { hookLaunch, runSelfTest, type HookLaunch } from './hookLaunch';
 import { log } from './logger';
 
-// In-app "Connect to Claude Code". The hook runs with meetUp's own binary in
-// Node mode, so coworkers need no Node install. Only ever changes
+// In-app "Connect to Claude Code". The hook runs as meetUp's native binary,
+// or (fallback, see hookLaunch.ts) hook.js in the app binary's Node mode, so
+// coworkers need no Node install either way. Only ever changes
 // ~/.claude/settings.json when the user clicks Connect / Disconnect.
 
 export type HookStatus = HooksState;
@@ -28,21 +31,38 @@ function forShell(p: string): string {
   return process.platform === 'win32' ? toBashPath(p) : p;
 }
 
-function scriptPath(name: 'hook.js' | 'statusline.js'): string {
-  // Packaged: Contents/Resources/hook/<name> (outside the asar archive).
-  return forShell(app.isPackaged ? join(process.resourcesPath, 'hook', name) : join(app.getAppPath(), 'dist', 'hook', name));
+/** Packaged: Contents/Resources/<dir> (outside the asar archive); dev: dist/<dir>. */
+function resourceDir(...parts: string[]): string {
+  return app.isPackaged ? join(process.resourcesPath, ...parts) : join(app.getAppPath(), 'dist', ...parts);
 }
 
-function runner(): Runner {
-  return { exe: forShell(process.execPath), electron: true };
+function launch(): HookLaunch {
+  return hookLaunch(() => ({
+    // dev builds keep one folder per platform-arch (scripts/build.mjs); packages ship just theirs.
+    binDir: app.isPackaged ? resourceDir('bin') : resourceDir('bin', `${process.platform}-${process.arch}`),
+    scriptDir: resourceDir('hook'),
+    appExe: process.execPath,
+    platform: process.platform,
+    disabled: process.env.MEETUP_NATIVE_HOOKS === '0',
+    forShell,
+    exists: existsSync,
+    selfTest: (bin) => runSelfTest(bin),
+  }));
 }
 
 export function expectedCommand(): string {
-  return buildCommand(runner(), scriptPath('hook.js'));
+  const { hook } = launch();
+  return buildCommand(hook.runner, hook.script);
 }
 
 function install(settings: Settings): Settings {
-  return installStatusLine(installHooks(settings, expectedCommand(), MAX_HOLD_SECONDS), runner(), scriptPath('statusline.js'));
+  const { statusLine } = launch();
+  return installStatusLine(installHooks(settings, expectedCommand(), MAX_HOLD_SECONDS), statusLine.runner, statusLine.script);
+}
+
+function statusLineOk(settings: Settings): boolean {
+  const { statusLine } = launch();
+  return isStatusLineInstalled(settings, statusLine.runner, statusLine.script);
 }
 
 export function hookStatus(): HookStatus {
@@ -50,7 +70,7 @@ export function hookStatus(): HookStatus {
   try {
     const settings = loadSettings();
     const hooksOk = isInstalled(settings, expectedCommand(), MAX_HOLD_SECONDS);
-    if (hooksOk && isStatusLineInstalled(settings, runner(), scriptPath('statusline.js'))) return 'connected';
+    if (hooksOk && statusLineOk(settings)) return 'connected';
     if (needsGitBash()) return 'needs-git-bash';
     return hasAnyOurs(settings) || hasStatusLineOurs(settings) ? 'outdated' : 'disconnected';
   } catch (err) {

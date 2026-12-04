@@ -15,7 +15,9 @@ export interface Actions {
   /** force: connect even though a prerequisite check failed. */
   readonly connect: (force?: boolean) => void;
   readonly clearContractWarning: () => void;
-  /** ✕ in the header: ask first; confirm → quit meetUp completely. */
+  /** Open/close the header's "More" menu (mute, theme, quit). */
+  readonly toggleMenu: () => void;
+  /** "Quit meetUp…" in the More menu: ask first; confirm → quit meetUp completely. */
   readonly askQuit: () => void;
   readonly cancelQuit: () => void;
   readonly quit: () => void;
@@ -35,6 +37,7 @@ export interface HeaderState {
   readonly collapsed: boolean;
   readonly muted: boolean;
   readonly confirmQuit: boolean;
+  readonly menuOpen: boolean;
   /** Repo groups the user closed (keys from listLayout.groupKey). */
   readonly closedGroups: ReadonlySet<string>;
   readonly showEarlier: boolean;

@@ -33,13 +33,14 @@ function prButton(s: SessionView, a: Actions): HTMLElement | null {
 /** Cache only matters while the agent waits on you; while working it refreshes itself. */
 const IDLE = new Set(['done', 'waiting', 'needs-you']);
 
+/**
+ * Row facts: only what you can act on from the list (cache about to go cold,
+ * an open PR). Cost, lines and the rest live in the detail screen's stats.
+ */
 export function factsLine(s: SessionView, a: Actions, now = Date.now()): HTMLElement | null {
   const st = s.stats;
   if (!st) return null;
-  const lines = fmtLines(st);
   const parts = [
-    st.costUsd !== null ? h('span', { text: fmtCost(st.costUsd), title: 'Cost of this session so far' }) : null,
-    lines ? h('span', { text: lines, title: 'Lines added / removed this session' }) : null,
     IDLE.has(s.phase) ? cacheTag(st, now) : null,
     prButton(s, a),
   ].filter((p): p is HTMLElement => p !== null);

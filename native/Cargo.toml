@@ -1,0 +1,18 @@
+[package]
+name = "meetup-native"
+version = "0.3.1"
+edition = "2021"
+publish = false
+description = "Native Claude Code hook and status-line relay for meetUp (replaces running hook.js in Electron's Node mode)."
+
+[dependencies]
+# preserve_order: objects keep insertion order, so request bodies and hook
+# output match what hook.js produced byte for byte.
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

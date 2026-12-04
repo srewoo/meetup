@@ -20,6 +20,8 @@ export interface TrayDeps {
   readonly resetPosition: () => void;
   /** Packaged and (on macOS) running from /Applications. */
   readonly canStartAtLogin: boolean;
+  /** The OS offers a native frosted material (macOS, Windows 11 22H2+). */
+  readonly materialSupported: boolean;
 }
 
 const IS_MAC = process.platform === 'darwin';
@@ -73,6 +75,13 @@ function prefsItems(deps: TrayDeps): MenuItemConstructorOptions[] {
       click: (item) => deps.setPrefs({ notifyNeedsYou: item.checked }),
     },
     { label: 'Appearance', submenu: themes.map(([v, l]) => radio(l, v, p.theme, (t) => deps.setPrefs({ theme: t }))) },
+    {
+      label: deps.materialSupported ? 'Translucent panel (applies on next launch)' : 'Translucent panel (needs macOS or Windows 11)',
+      type: 'checkbox',
+      checked: p.translucent,
+      enabled: deps.materialSupported,
+      click: (item) => deps.setPrefs({ translucent: item.checked }),
+    },
     { label: 'Width', submenu: widths.map(([v, l]) => radio(l, v, p.width, (w) => deps.setPrefs({ width: w }))) },
     { label: 'Move widget back to the corner', click: deps.resetPosition },
   ];

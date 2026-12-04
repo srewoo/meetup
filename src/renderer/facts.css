@@ -5,7 +5,7 @@
    border and wash, never through thin coloured text. */
 
 .mode-badge {
-  flex: none; font-size: 9.5px; font-weight: 700; line-height: 14px; white-space: nowrap;
+  flex: none; font-size: var(--fs-3); font-weight: 700; line-height: 15px; white-space: nowrap;
   border-radius: 999px; padding: 0 6px;
   color: var(--muted); border: 1px solid var(--line);
 }
@@ -18,22 +18,22 @@
 .header .mode-badge { margin-left: 4px; }
 
 .facts {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 3px;
-  font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 6px;
+  font-size: var(--fs-3); color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .facts > span { white-space: nowrap; }
 .cache.warm { color: var(--text-soft); font-weight: 600; }
 .cache.cold { color: var(--faint); }
 
 .pr-chip {
-  font-size: 10px; font-weight: 650; line-height: 15px; white-space: nowrap;
+  font-size: var(--fs-3); font-weight: 650; line-height: 15px; white-space: nowrap;
   color: var(--text-soft); background: var(--wash-2); border-radius: 999px; padding: 0 7px;
 }
 .pr-chip:hover { background: var(--wash-3); }
 
 .stats {
   display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 8px; padding: 7px 9px;
-  border: 1px solid var(--line); border-radius: 8px; font-size: 11px; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line); border-radius: 8px; font-size: var(--fs-2); font-variant-numeric: tabular-nums;
 }
 .stats .fact { display: contents; }
 .stats dt { color: var(--muted); }
@@ -41,23 +41,23 @@
 
 /* ── Waiting-on-you timer, blocked badge, pin ── */
 .wait {
-  flex: none; font-size: 10px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums;
+  flex: none; font-size: var(--fs-3); font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums;
   border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; line-height: 15px;
 }
 .wait.warn { color: var(--text-soft); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .wait.crit { color: var(--danger); border-color: var(--danger-line); background: var(--danger-wash); }
 .blocked-badge {
-  flex: none; font-size: 10px; font-weight: 700; color: var(--text-soft);
+  flex: none; font-size: var(--fs-3); font-weight: 700; color: var(--text-soft);
   border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent);
   border-radius: 999px; padding: 0 6px; line-height: 15px;
 }
-.icon-btn.pin.on { color: var(--accent-text); }
+.icon-btn.pin.on { color: var(--text); }
 
 /* ── Repo groups and the "Earlier" section ── */
 .group { display: flex; flex-direction: column; gap: inherit; }
 .group-head {
   display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
-  padding: 4px 6px 2px; border-radius: 6px; color: var(--muted); font-size: 11px;
+  padding: 4px 6px 2px; border-radius: 6px; color: var(--muted); font-size: var(--fs-2);
 }
 .group-head:hover { background: var(--wash-1); }
 .group-head svg { width: 12px; height: 12px; flex: none; }
@@ -68,10 +68,10 @@
 
 /* ── Detail: calls refused by permission rules ── */
 .denials { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
-.denials .tlabel { color: var(--muted); font-size: 10px; font-weight: 600; margin-bottom: 4px; }
+.denials .tlabel { color: var(--muted); font-size: var(--fs-3); font-weight: 600; margin-bottom: 4px; }
 .denials ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.denials li { display: flex; align-items: center; gap: 6px; font-size: 11px; min-width: 0; }
+.denials li { display: flex; align-items: center; gap: 6px; font-size: var(--fs-2); min-width: 0; }
 .denials code { font-family: var(--mono); color: var(--text-soft); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .denials .n { color: var(--muted); font-variant-numeric: tabular-nums; }
-.denials .btn.small { padding: 2px 8px; font-size: 10.5px; }
-.denials .hint { color: var(--faint); font-size: 10px; margin-top: 5px; }
+.denials .btn.small { padding: 2px 8px; font-size: var(--fs-3); }
+.denials .hint { color: var(--faint); font-size: var(--fs-3); margin-top: 5px; }

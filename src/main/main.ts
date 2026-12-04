@@ -26,6 +26,7 @@ import { UsageStore } from './usageStore';
 import { USAGE_FILE } from './usageFile';
 import { ensureToken } from './token';
 import { createTray } from './tray';
+import { materialSupported, surfaceFor } from './material';
 import { createWidgetWindow, resetPosition, setWidth } from './window';
 
 // Wires store + broker + local server + widget window + tray, owns lifecycle.
@@ -82,8 +83,12 @@ async function boot(): Promise<void> {
     store.markIgnored(sessionId, kind);
   });
   store.onEvent((p) => watch.onEvent(p));
+  // Read once: the window kind can't change after creation (tray says "next launch").
+  const canFrost = materialSupported();
+  const nativeWindow = canFrost && prefs.translucent;
   const win = createWidgetWindow({
     width: WIDTHS[prefs.width],
+    native: nativeWindow,
     position: prefs.position,
     onMoved: (position) => updatePrefs({ position }),
   });
@@ -119,7 +124,7 @@ async function boot(): Promise<void> {
     pushTimer = setTimeout(() => {
       pushTimer = null;
       if (win.isDestroyed()) return;
-      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme, costToday: costs.today() };
+      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme, costToday: costs.today(), surface: surfaceFor(nativeWindow, nativeTheme.prefersReducedTransparency) };
       win.webContents.send(CHANNELS.snapshot, snap);
     }, PUSH_THROTTLE_MS);
   };
@@ -155,6 +160,7 @@ async function boot(): Promise<void> {
     if (prefs.notifyNeedsYou && hits.length > 0 && !isWatching(win)) notifyNeedsYou(win, hits);
   });
   usage.onChange(push);
+  nativeTheme.on('updated', push); // "Reduce transparency" can change while running
   win.webContents.on('did-finish-load', push);
   registerIpc(win, store, broker, {
     connect,
@@ -186,6 +192,7 @@ async function boot(): Promise<void> {
       updatePrefs({ position: null });
     },
     toggle: () => toggle(win),
+    materialSupported: canFrost,
     canStartAtLogin: app.isPackaged && (process.platform !== 'darwin' || app.isInApplicationsFolder()),
   });
   globalShortcut.register(TOGGLE_SHORTCUT, () => toggle(win));

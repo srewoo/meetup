@@ -51,12 +51,29 @@ it goes back to the primary screen's top-right corner.
 ## How it works
 
 ```
-Claude Code ──hook──▶ dist/hook/hook.js ──HTTP 127.0.0.1:<port>──▶ Electron main
+Claude Code ──hook──▶ meetup-hook (Rust)──HTTP 127.0.0.1:<port>──▶ Electron main
  (VS Code / CLI)       (stdin JSON)          (token-authenticated)   ├─ SessionStore (per-agent state)
                                                                      ├─ PromptBroker (held prompts)
        ◀── allow/deny/answers JSON on stdout ◀── long-poll reply ◀───┘        │ IPC snapshots
                                                                          Widget window (renderer)
 ```
+
+### Native hook binaries
+
+Claude Code runs the hook on **every** tool call, so it lives in `native/` as
+two small Rust binaries (`meetup-hook`, `meetup-statusline`, ~400 KB each)
+that port `src/hook/*.ts` exactly. On an M-series Mac a hook event costs
+~13 ms and ~1.6 MB instead of ~93 ms and ~62 MB for `hook.js` in Electron's
+Node mode. `test/nativeParity.test.ts` runs both on the same inputs and
+requires byte-identical stdout and requests.
+
+The TS scripts stay as the fallback. **Connect** writes the native binaries into
+`~/.claude/settings.json` only if they ship for this platform *and* pass
+`--self-test` from the app; otherwise (no cargo at build time, a Windows build
+made on a Mac, a blocked binary) it writes the `hook.js` command as before.
+`MEETUP_NATIVE_HOOKS=0` forces the JS scripts. After an update that switches
+launchers, the widget shows **Reconnect** once; until you click it, the old
+hook.js command keeps working.
 
 - **Events** (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure`, `Notification`, `Stop`, `StopFailure`, `PreCompact`, `PostCompact`,
@@ -157,8 +174,12 @@ flagged and a banner says to answer in VS Code until meetUp is updated.
 npm test          # vitest: unit + end-to-end hook → server → decision
 npm run typecheck # tsc strict
 npm run lint      # eslint, strict type-checked rules
-npm run dev       # build + launch
+npm run dev       # build + launch (also builds native/ when cargo is installed)
+cargo test --manifest-path native/Cargo.toml   # Rust unit tests
 ```
+
+With a Rust toolchain installed, `npm run build` compiles the native hooks; the
+parity and native end-to-end tests run when `native/target/release` exists.
 
 Config (env vars): `MEETUP_PORT` (first port tried, 47821), `MEETUP_HOLD_SECONDS`
 (default wait, 20), `MEETUP_REPLY_SECONDS` (15), `MEETUP_HOME` (`~/.meetup`).
@@ -237,6 +258,8 @@ npm run dist:win  # → release/meetUp-Setup-<version>.exe     (Windows x64)
   the widget says so and offers **Connect anyway** (for unusual install paths
   or `CLAUDE_CODE_GIT_BASH_PATH`).
 - Unsigned: SmartScreen shows "Windows protected your PC" → **More info → Run anyway**.
+- Native hooks ship only when the installer is built on Windows with cargo
+  (`dist/bin/win32-x64`). Built on a Mac, the Windows app uses `hook.js`.
 - Built on a Mac, `meetUp.exe` keeps Electron's default icon because editing it
   needs Wine. Building on Windows with `win.signAndEditExecutable: true` fixes that.
 - Uninstall: **Disconnect** first, then remove meetUp from *Settings → Apps*. The uninstaller
@@ -248,8 +271,9 @@ npm run dist:win  # → release/meetUp-Setup-<version>.exe     (Windows x64)
 - The build is **unsigned** (ad-hoc signed by `build/afterPack.cjs`), so first
   launch needs **System Settings → Privacy & Security → Open Anyway**. See
   [INSTALL.md](INSTALL.md), the note to send along with the DMG.
-- Coworkers don't need Node: the hook runs with the app's own binary
-  (`ELECTRON_RUN_AS_NODE=1 /Applications/meetUp.app/Contents/MacOS/meetUp …/hook.js`).
+- Coworkers don't need Node: the hook is the bundled native binary
+  (`/Applications/meetUp.app/Contents/Resources/bin/meetup-hook`), or, as a
+  fallback, the app's own binary in Node mode running `hook.js`.
 - On first launch the app offers to move itself to /Applications. Hooks are
   only ever written to point there, never to a temporary download path.
 - **Connect** in the widget (or the ◉ menu) installs the hooks and turns on

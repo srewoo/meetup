@@ -42,7 +42,7 @@ export function hookPlan(holdSeconds: number): readonly { event: string; matcher
 }
 
 export interface Runner {
-  /** Executable that runs hook.js: system node (dev) or the meetUp app binary. */
+  /** Executable that runs the hook: system node (dev), the meetUp app binary, or the native hook binary. */
   readonly exe: string;
   /** True when exe is the Electron app binary, which must run in Node mode. */
   readonly electron: boolean;
@@ -53,7 +53,7 @@ export interface Runner {
  * moved: errors go to /dev/null and `|| true` keeps the exit code 0, so Claude
  * Code never sees a broken hook.
  */
-export function buildCommand(runner: Runner, hookScript: string): string {
+export function buildCommand(runner: Runner, hookScript: string | null): string {
   return `${runnerPrefix(runner, hookScript)} 2>/dev/null || true ${MARKER}`;
 }
 
@@ -62,10 +62,13 @@ export function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
-/** `[ELECTRON_RUN_AS_NODE=1 ]'<exe>' '<script>'`, the start of every meetUp command. */
-export function runnerPrefix(runner: Runner, script: string): string {
+/**
+ * `[ELECTRON_RUN_AS_NODE=1 ]'<exe>'[ '<script>']`, the start of every meetUp
+ * command. script is null for the native hook binaries, which need no script.
+ */
+export function runnerPrefix(runner: Runner, script: string | null): string {
   const env = runner.electron ? 'ELECTRON_RUN_AS_NODE=1 ' : '';
-  return `${env}${shellQuote(runner.exe)} ${shellQuote(script)}`;
+  return `${env}${shellQuote(runner.exe)}${script === null ? '' : ` ${shellQuote(script)}`}`;
 }
 
 function isOurs(h: HookCommand): boolean {

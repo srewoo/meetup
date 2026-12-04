@@ -30,10 +30,12 @@ export interface Prefs {
   readonly openAtLogin: boolean;
   /** System notification when an agent needs you while the widget can't be seen. */
   readonly notifyNeedsYou: boolean;
+  /** Frosted native window material (macOS / Windows 11). Applies on next launch. */
+  readonly translucent: boolean;
 }
 
 /** replyBox off by default: while a reply is held, VS Code shows the agent as still running. */
-export const DEFAULTS: Prefs = { replyBox: false, holdSeconds: HOLD_SECONDS, theme: 'system', width: 'compact', position: null, openAtLogin: true, notifyNeedsYou: true };
+export const DEFAULTS: Prefs = { replyBox: false, holdSeconds: HOLD_SECONDS, theme: 'system', width: 'compact', position: null, openAtLogin: true, notifyNeedsYou: true, translucent: false };
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
@@ -57,6 +59,7 @@ export function parsePrefs(raw: unknown): Prefs {
     position: positionFrom(r.position),
     openAtLogin: typeof r.openAtLogin === 'boolean' ? r.openAtLogin : DEFAULTS.openAtLogin,
     notifyNeedsYou: typeof r.notifyNeedsYou === 'boolean' ? r.notifyNeedsYou : DEFAULTS.notifyNeedsYou,
+    translucent: typeof r.translucent === 'boolean' ? r.translucent : DEFAULTS.translucent,
   };
 }
 

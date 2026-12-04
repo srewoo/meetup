@@ -19,6 +19,7 @@ files:
   - package.json
   - "!dist/**/*.map"
   - "!dist/scripts/**"
+  - "!dist/bin/**" # shipped via extraResources (executables cannot run from app.asar)
 
 # hook.js must sit outside app.asar: Claude Code runs it with the app binary
 # in Node mode (ELECTRON_RUN_AS_NODE=1), straight from Contents/Resources.
@@ -39,6 +40,11 @@ afterPack: build/afterPack.cjs
 electronVersion: 45.3.3
 
 mac:
+  # Native hook binaries (scripts/build-native.mjs). If the folder is empty
+  # (no cargo at build time) the app falls back to hook.js / statusline.js.
+  extraResources:
+    - from: dist/bin/darwin-${arch}
+      to: bin
   target:
     - target: dmg
       arch:
@@ -55,6 +61,11 @@ mac:
     NSAppleEventsUsageDescription: meetUp switches to the Terminal tab where a Claude Code agent is running when you click ↗.
 
 win:
+  # Filled only when built on Windows (or a Windows CI runner) with cargo;
+  # otherwise empty and the app uses hook.js / statusline.js.
+  extraResources:
+    - from: dist/bin/win32-x64
+      to: bin
   target:
     - target: nsis
       arch:
