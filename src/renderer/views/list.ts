@@ -5,9 +5,11 @@ import { headerPulse, pulseClass } from '../../shared/indicators';
 import { themeButtonLabel } from '../../shared/theme';
 import { icons } from '../icons';
 import { words } from '../platform';
+import { FILTER_MIN_SESSIONS, filterSessions } from '../../shared/sessionFilter';
 import { sessionList } from './groups';
 import { row } from './row';
 import { setupCard } from './setup';
+import { textField } from './textField';
 import type { Actions, HeaderState } from './types';
 
 // Collapsed pill + list of agent rows (the reel's main view).
@@ -33,6 +35,15 @@ export function header(snap: Snapshot, state: HeaderState, a: Actions): HTMLElem
 }
 
 const MENU_ID = 'more-menu';
+/** Draft key of the filter box (drafts survive re-renders; see app.ts). */
+export const FILTER_KEY = 'list|filter';
+
+function filterBox(a: Actions): HTMLElement {
+  const input = textField(a, { key: FILTER_KEY, label: 'Filter agents by title, repo, status or model', placeholder: 'Filter agents…   /', maxLength: 100 });
+  input.classList.add('filter');
+  input.spellcheck = false;
+  return h('div', { class: 'filter-row' }, [input]);
+}
 const THEME_ICON = { system: icons.themeAuto, light: icons.sun, dark: icons.moon } as const;
 
 function menuItem(icon: SVGElement, text: string, onClick: () => void, extra = ''): HTMLElement {
@@ -46,6 +57,7 @@ export function moreMenu(snap: Snapshot, state: HeaderState, a: Actions): HTMLEl
   return h('div', { class: 'menu', role: 'group', label: 'More options' }, [
     menuItem(state.muted ? icons.soundOn() : icons.soundOff(), state.muted ? 'Unmute sounds' : 'Mute sounds', a.toggleMuted),
     menuItem(THEME_ICON[snap.theme](), themeButtonLabel(snap.theme), a.cycleTheme),
+    menuItem(icons.history(), 'History', a.openHistory),
     h('div', { class: 'menu-sep', role: 'separator' }),
     menuItem(icons.power(), 'Quit meetUp…', a.askQuit, 'danger'),
   ]);
@@ -110,6 +122,18 @@ export function listView(snap: Snapshot, state: HeaderState, a: Actions): HTMLEl
     out.push(h('div', { class: 'empty' }, [avatar(0, 'ended'), h('span', { text: 'No agents running. Start Claude Code and they’ll show up here.' })]));
     return out;
   }
-  out.push(sessionList(snap.sessions, state, a));
+  // A filter box once the list is long (or while a filter is set, so it can always be cleared).
+  if (snap.sessions.length >= FILTER_MIN_SESSIONS || state.filter) out.push(filterBox(a));
+  const shown = filterSessions(snap.sessions, state.filter);
+  if (shown.length === 0) {
+    out.push(
+      h('div', { class: 'empty' }, [
+        h('span', { text: `No agents match “${state.filter.trim()}”.` }),
+        h('button', { class: 'btn small', text: 'Clear filter', onClick: a.clearFilter }),
+      ]),
+    );
+    return out;
+  }
+  out.push(sessionList(shown, state, a));
   return out;
 }

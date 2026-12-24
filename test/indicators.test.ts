@@ -19,7 +19,7 @@ describe('headerPulse', () => {
     expect(headerPulse([s('working', {} as SessionView['pending'])])).toBe('needs');
   });
 
-  it('is a neutral "live" pulse while agents only work', () => {
+  it('is a "live" (green, blinking) pulse while agents only work', () => {
     expect(headerPulse([s('working'), s('done')])).toBe('live');
   });
 

@@ -1,5 +1,6 @@
 import { app, clipboard, ipcMain, shell, type BrowserWindow } from 'electron';
 import { z } from 'zod';
+import type { HistoryDay } from '../shared/history';
 import { prUrlSchema } from '../shared/sessionStats';
 import { THEMES, type Theme } from '../shared/theme';
 import { jumpTo } from './focus';
@@ -25,11 +26,12 @@ export const CHANNELS = {
   theme: 'meetup:theme',
   pin: 'meetup:pin',
   copyRule: 'meetup:copy-rule',
+  history: 'meetup:history',
 } as const;
 
 const sessionId = z.string().min(1).max(200);
 const resolutionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('allow') }).strict(),
+  z.object({ kind: z.literal('allow'), always: z.boolean().optional() }).strict(),
   z.object({ kind: z.literal('deny'), message: z.string().max(2000).optional() }).strict(),
   z.object({ kind: z.literal('handoff') }).strict(),
   z.object({ kind: z.literal('answer'), answers: z.record(z.string().max(2000), z.string().min(1).max(4000)) }).strict(),
@@ -43,6 +45,7 @@ export interface IpcHandlers {
   readonly connect: (force: boolean) => void;
   readonly clearContract: () => void;
   readonly setTheme: (theme: Theme) => void;
+  readonly history: () => readonly HistoryDay[];
 }
 
 export function registerIpc(win: BrowserWindow, store: SessionStore, broker: PromptBroker, on: IpcHandlers): void {
@@ -81,6 +84,8 @@ export function registerIpc(win: BrowserWindow, store: SessionStore, broker: Pro
       void clipboard.writeText(parsed.data[1]).catch((err: unknown) => log.warn('copy to clipboard failed', { error: String(err) }));
     }
   });
+  // Asked for only when the History screen opens, so it never rides along on snapshots.
+  ipcMain.handle(CHANNELS.history, (e) => (e.sender === win.webContents ? on.history() : []));
   ipcMain.on(CHANNELS.height, (e, h: unknown) => {
     const parsed = z.number().safeParse(h);
     if (fromWidget(e) && parsed.success) fitHeight(win, parsed.data);

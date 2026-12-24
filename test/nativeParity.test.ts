@@ -131,6 +131,9 @@ describe.skipIf(!built)('native hook matches hook.js', () => {
 
   it.each([
     ['allow', { resolution: 'allow' }],
+    ['always allow', { resolution: 'allow', permissions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'rm -rf build' }], behavior: 'allow', destination: 'localSettings' }] }],
+    ['always allow, nothing to add', { resolution: 'allow', permissions: [] }],
+    ['permissions of the wrong type', { resolution: 'allow', permissions: ['Bash'] }],
     ['deny with a note', { resolution: 'deny', message: '  use pnpm — not npm ✓ 🚀 ' }],
     ['deny with a blank note', { resolution: 'deny', message: '   ' }],
     ['handoff', { resolution: 'handoff' }],

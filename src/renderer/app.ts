@@ -1,11 +1,14 @@
 import { nextTheme } from '../shared/theme';
 import type { MeetUpApi, SessionPhase, Snapshot } from '../shared/types';
+import type { HistoryDay } from '../shared/history';
+import { startAnimationClock, syncAnimationClock } from './animationClock';
+import { startCountdowns } from './countdowns';
 import { installOverflowTooltips } from './overflowTooltip';
 import { chime } from './sound';
 import { detailView } from './views/detail';
-import { cacheShort, quietShort, waitingLevel, waitingShort } from './views/format';
-import { listView } from './views/list';
-import { usageFooter } from './views/usage';
+import { historyView } from './views/history';
+import { FILTER_KEY, listView } from './views/list';
+import { usageFooter, usagePlaceholder } from './views/usage';
 import type { Actions } from './views/types';
 
 // Renderer controller: holds UI-only state, re-renders on every snapshot,
@@ -20,10 +23,12 @@ declare global {
 const api = window.meetup;
 const root = document.getElementById('root') as HTMLElement;
 
-type View = { readonly mode: 'list' } | { readonly mode: 'detail'; readonly id: string };
+type View = { readonly mode: 'list' } | { readonly mode: 'detail'; readonly id: string } | { readonly mode: 'history' };
 
 let snap: Snapshot = { sessions: [], serverOk: true, portRange: '', hooks: 'connected', contract: [], usage: null, theme: 'system', costToday: null, surface: 'classic' };
 let view: View = { mode: 'list' };
+/** Asked from main each time the History screen opens; null while loading. */
+let history: readonly HistoryDay[] | null = null;
 let collapsed = false;
 let confirmQuit = false;
 let menuOpen = false;
@@ -66,6 +71,17 @@ const actions: Actions = {
   open: (id) => ((view = { mode: 'detail', id }), render()),
   openPr: (id) => api.openPr(id),
   back: () => ((view = { mode: 'list' }), render()),
+  openHistory: () => {
+    view = { mode: 'history' };
+    history = null;
+    menuOpen = false;
+    render();
+    void api.getHistory().then((days) => {
+      history = days;
+      if (view.mode === 'history') render();
+    });
+  },
+  clearFilter: () => (drafts.delete(FILTER_KEY), render()),
   resolve: (sessionId, promptId, resolution) => {
     api.resolvePrompt(sessionId, promptId, resolution);
     selections.delete(promptId);
@@ -75,8 +91,8 @@ const actions: Actions = {
   setDraft: (key, value) => {
     const wasEmpty = !(drafts.get(key) ?? '').trim();
     drafts.set(key, value);
-    // Re-render only when emptiness flips (button labels / Submit state change).
-    if (wasEmpty !== !value.trim()) render();
+    // Re-render only when emptiness flips (button labels / Submit state change); the list filter always.
+    if (key === FILTER_KEY || wasEmpty !== !value.trim()) render();
   },
   dismiss: (id) => api.dismissSession(id),
   jump: (id) => api.jumpToSession(id),
@@ -136,17 +152,6 @@ function playTransitions(next: Snapshot): void {
   else if (!muted && done) chime('done');
 }
 
-/**
- * Every render rebuilds the DOM, which would restart CSS animations (visible
- * jitter once a second while a countdown runs). Infinite animations use
- * `animation-delay: var(--t)`, a negative delay equal to wall-clock time, so a
- * freshly created robot resumes at exactly the frame the old one was on.
- */
-function syncAnimationClock(): void {
-  const seconds = (Date.now() % 3_600_000) / 1000;
-  document.documentElement.style.setProperty('--t', `${(-seconds).toFixed(3)}s`);
-}
-
 /** Remembers what had focus (and the caret, for text fields) across a render. */
 function captureFocus(): () => void {
   const el = document.activeElement;
@@ -171,25 +176,27 @@ function captureFocus(): () => void {
 let scrollScreen = '';
 
 function render(): void {
-  syncAnimationClock();
   document.body.dataset.surface = snap.surface;
   const restoreFocus = captureFocus();
   const prevScroll = root.querySelector<HTMLElement>('.scroll')?.scrollTop ?? 0;
   const active = view.mode === 'detail' ? snap.sessions.find((s) => s.id === (view as { id: string }).id) : undefined;
   if (view.mode === 'detail' && !active) view = { mode: 'list' };
   if (active) menuOpen = false; // the menu belongs to the list header
-  const [head, ...rest] = active ? detailView(active, actions) : listView(snap, { collapsed, muted, confirmQuit, menuOpen, closedGroups, showEarlier }, actions);
+  const state = { collapsed, muted, confirmQuit, menuOpen, closedGroups, showEarlier, filter: drafts.get(FILTER_KEY) ?? '' };
+  const [head, ...rest] = active ? detailView(active, actions) : view.mode === 'history' ? historyView(history, actions) : listView(snap, state, actions);
   // Header and usage footer stay fixed; everything between them scrolls.
   const scroll = document.createElement('div');
   scroll.className = 'scroll';
   scroll.append(...rest);
-  const footer = usageFooter(snap.usage, Date.now(), snap.costToday);
+  // The collapsed pill stays minimal; otherwise the footer is always there, with a hint until numbers arrive.
+  const footer = usageFooter(snap.usage, Date.now(), snap.costToday) ?? (collapsed ? null : usagePlaceholder(snap.hooks === 'connected'));
   root.replaceChildren(...(head ? [head] : []), scroll, ...(footer ? [footer] : []));
   // Re-renders happen several times a second: keep the user's place, but
   // start at the top when they switch between the list and an agent.
-  const screen = active ? `detail:${active.id}` : 'list';
+  const screen = active ? `detail:${active.id}` : view.mode;
   scroll.scrollTop = screen === scrollScreen ? prevScroll : 0;
   scrollScreen = screen;
+  syncAnimationClock(root);
   restoreFocus();
   reportHeight();
 }
@@ -208,52 +215,12 @@ function reportHeight(): void {
   api.setContentHeight(root.getBoundingClientRect().height + hidden + frame);
 }
 
-/**
- * Animation clock. All CSS animations are paused (robot.css / styles.css);
- * advancing --t seeks them, so this interval IS the frame rate. 12 fps looks
- * lively for 38px robots and costs a fraction of native 120 Hz animation.
- * Nothing ticks while the widget is hidden or nothing is animated.
- */
-const BUSY_FPS = 12; // an agent is working or needs you
-const IDLE_FPS = 4; // only gentle idle motion (sway, sparkle, z)
-const BUSY = '.avatar.working, .avatar.needs-you, .spinner, .bar.indeterminate';
-const ANY = `${BUSY}, .avatar, .dot.live`;
-
-function animationTick(): void {
-  const busy = !document.hidden && root.querySelector(BUSY) !== null;
-  if (!document.hidden && root.querySelector(ANY)) syncAnimationClock();
-  setTimeout(animationTick, 1000 / (busy ? BUSY_FPS : IDLE_FPS));
-}
-animationTick();
+startAnimationClock(root);
 
 // Keep the native window exactly as tall as the panel.
 new ResizeObserver(reportHeight).observe(root);
 
-// Countdowns tick in place (no re-render, so typing is never disturbed).
-setInterval(() => {
-  root.querySelectorAll<HTMLElement>('[data-expires]').forEach((btn) => {
-    const left = Math.max(0, Math.ceil((Number(btn.dataset.expires) - Date.now()) / 1000));
-    btn.textContent = `${btn.dataset.label ?? ''} · ${left}s`;
-  });
-  root.querySelectorAll<HTMLElement>('[data-since]').forEach((el) => {
-    const since = Number(el.dataset.since);
-    const text = waitingShort(since, Date.now());
-    el.hidden = text === null;
-    el.textContent = text ?? '';
-    el.className = `wait ${waitingLevel(since, Date.now())}`.trim();
-  });
-  root.querySelectorAll<HTMLElement>('[data-quiet]').forEach((el) => {
-    const text = quietShort(Number(el.dataset.quiet), Date.now());
-    el.hidden = text === null;
-    el.textContent = text ?? '';
-  });
-  root.querySelectorAll<HTMLElement>('[data-cache-expires]').forEach((el) => {
-    const text = cacheShort(Number(el.dataset.cacheExpires), true, Date.now());
-    el.textContent = text;
-    el.classList.toggle('cold', text === 'cache cold');
-    el.classList.toggle('warm', text !== 'cache cold');
-  });
-}, 1000);
+startCountdowns(root);
 
 // Agents drift into "Earlier" with time alone, not on a snapshot: re-lay the list
 // each minute (render keeps focus, caret and scroll).
@@ -266,7 +233,13 @@ document.addEventListener('keydown', (e) => {
     actions.toggleMenu();
     root.querySelector<HTMLElement>('.more-btn')?.focus();
   } else if (e.key === 'Escape' && confirmQuit) actions.cancelQuit();
-  else if (e.key === 'Escape' && view.mode === 'detail') actions.back();
+  else if (e.key === 'Escape' && view.mode !== 'list') actions.back();
+  else if (e.key === '/' && view.mode === 'list') {
+    const filter = root.querySelector<HTMLInputElement>('input.filter');
+    if (!filter) return;
+    e.preventDefault(); // don't type the "/" into the box
+    filter.focus();
+  }
 });
 
 /** What the widget would actually show; timestamps alone don't need a redraw. */
@@ -274,6 +247,8 @@ function visibleKey(s: Snapshot): string {
   return JSON.stringify(s, (key, value: unknown) => (key === 'updatedAt' || key === 'at' ? undefined : value));
 }
 let lastKey = '';
+/** A snapshot arrived while the widget was hidden and has not been drawn yet. */
+let stale = false;
 
 api.onSnapshot((next) => {
   playTransitions(next);
@@ -281,6 +256,14 @@ api.onSnapshot((next) => {
   const key = visibleKey(next);
   if (key === lastKey) return; // nothing visible changed → skip the rebuild
   lastKey = key;
+  // Hidden: sounds above still play, but nobody sees the list, so don't rebuild it.
+  if (document.hidden) stale = true;
+  else render();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !stale) return;
+  stale = false;
   render();
 });
 

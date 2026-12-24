@@ -1,14 +1,17 @@
 import type { SpendWindow, UsageReport, UsageView, UsageWindow } from '../shared/usage';
 import { loadUsage, saveUsage } from './usageFile';
+import { ReportMemory, type Trust } from './usageTrust';
 
 // Latest plan-usage numbers. Limits are per account, not per session, but each
 // session only knows the numbers from its own last API response, and an idle
 // session still re-renders its status line (and relays those old numbers).
-// So "last report wins" would flip the widget back to stale data. Instead each
-// window only moves forward: a later reset time means a newer window, and
-// within one window usage never goes down. A window whose reset time has
-// passed is dropped (Claude Code does the same), so the widget never shows a
-// stale 98%.
+// So "last report wins" would flip the widget back to stale data, and "highest
+// wins" (meetUp up to 0.3) could never come back down: when a limit was raised
+// or a session sent one bad reading, the ring stayed wrong until the reset.
+// Instead the newest *fresh* reading wins (usageTrust.ts): a session that just
+// heard from the API replaces the value, up or down. Anything else only fills
+// a gap or starts a newer window. A window whose reset time has passed is
+// dropped (Claude Code does the same), so the widget never shows a stale 98%.
 
 /** Reset times this close together are the same window (guards rounding jitter). */
 const SAME_WINDOW_MS = 60_000;
@@ -16,29 +19,35 @@ const SAME_WINDOW_MS = 60_000;
 /** Longest delay setTimeout honours (2^31 - 1 ms); longer ones fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 
-/** The fresher of two snapshots of the same limit. */
-function newest<W extends UsageWindow>(current: W | null, incoming: W | null): W | null {
-  if (!incoming) return current;
-  if (!current) return incoming;
-  if (Math.abs(incoming.resetsAt - current.resetsAt) > SAME_WINDOW_MS) {
-    return incoming.resetsAt > current.resetsAt ? incoming : current;
-  }
-  return incoming.usedPercent >= current.usedPercent ? incoming : current;
+/** A re-confirmed reading with unchanged numbers only redraws the widget this often. */
+const CONFIRM_NOTIFY_MS = 60_000;
+
+/** Which of two snapshots of the same limit to show. */
+export function pick<W extends UsageWindow>(current: W | null, incoming: W | null, trust: Trust, now: number): W | null {
+  if (!incoming || incoming.resetsAt <= now) return current;
+  if (!current || current.resetsAt <= now) return incoming;
+  const sameWindow = Math.abs(incoming.resetsAt - current.resetsAt) <= SAME_WINDOW_MS;
+  if (!sameWindow) return incoming.resetsAt > current.resetsAt ? incoming : current; // a later reset = a newer window
+  if (trust === 'fresh') return incoming;
+  // No session id (an old relay): nothing says which is newer, so usage only moves forward.
+  if (trust === 'anonymous') return incoming.usedPercent >= current.usedPercent ? incoming : current;
+  return current;
 }
 
 type Limits = NonNullable<UsageReport['rate_limits']>;
 type RawWindow = NonNullable<Limits['five_hour']>;
 type RawSpend = NonNullable<Limits['spend_limit']>;
 
-function toWindow(raw: RawWindow | undefined): UsageWindow | null {
-  return raw ? { usedPercent: raw.used_percentage, resetsAt: raw.resets_at * 1000 } : null;
+function toWindow(raw: RawWindow | undefined, asOf: number): UsageWindow | null {
+  return raw ? { usedPercent: raw.used_percentage, resetsAt: raw.resets_at * 1000, asOf } : null;
 }
 
-function toSpend(raw: RawSpend | undefined): SpendWindow | null {
+function toSpend(raw: RawSpend | undefined, asOf: number): SpendWindow | null {
   if (!raw) return null;
   return {
     usedPercent: raw.used_percentage,
     resetsAt: raw.resets_at * 1000,
+    asOf,
     usedUsd: raw.used_usd ?? null,
     limitUsd: raw.limit_usd ?? null,
     period: raw.period ?? null,
@@ -51,6 +60,9 @@ export class UsageStore {
   private spend: SpendWindow | null = null;
   private readonly listeners = new Set<() => void>();
   private timer: NodeJS.Timeout | null = null;
+  private readonly memory = new ReportMemory();
+  /** Newest asOf the listeners were told about. */
+  private notifiedAsOf = 0;
 
   /** file: where the last windows are kept across restarts (null = memory only). */
   constructor(
@@ -62,6 +74,7 @@ export class UsageStore {
     this.fiveHour = saved.fiveHour;
     this.sevenDay = saved.sevenDay;
     this.spend = saved.spend;
+    this.notifiedAsOf = asOfOf(saved.fiveHour, saved.sevenDay, saved.spend);
     this.scheduleReset();
   }
 
@@ -72,15 +85,21 @@ export class UsageStore {
 
   apply(report: UsageReport): void {
     const limits = report.rate_limits;
-    // A report missing a window keeps the last known value until it expires;
-    // an older snapshot (idle session) never replaces a newer one.
-    const fiveHour = newest(this.fiveHour, toWindow(limits?.five_hour));
-    const sevenDay = newest(this.sevenDay, toWindow(limits?.seven_day));
-    const spend = newest(this.spend, toSpend(limits?.spend_limit));
-    if (same(fiveHour, this.fiveHour) && same(sevenDay, this.sevenDay) && sameSpend(spend, this.spend)) return;
+    const trust = this.memory.judge(report);
+    const t = this.now();
+    // Only a fresh reading knows its own age.
+    const at = (kind: keyof typeof trust): number => (trust[kind] === 'fresh' ? t : 0);
+    // A report missing a window keeps the last known value until it expires.
+    const fiveHour = pick(this.fiveHour, toWindow(limits?.five_hour, at('five_hour')), trust.five_hour, t);
+    const sevenDay = pick(this.sevenDay, toWindow(limits?.seven_day, at('seven_day')), trust.seven_day, t);
+    const spend = pick(this.spend, toSpend(limits?.spend_limit, at('spend_limit')), trust.spend_limit, t);
+    const changed = !(same(fiveHour, this.fiveHour) && same(sevenDay, this.sevenDay) && sameSpend(spend, this.spend));
+    const confirmed = asOfOf(fiveHour, sevenDay, spend) - this.notifiedAsOf >= CONFIRM_NOTIFY_MS;
     this.fiveHour = fiveHour;
     this.sevenDay = sevenDay;
     this.spend = spend;
+    if (!changed && !confirmed) return;
+    this.notifiedAsOf = asOfOf(fiveHour, sevenDay, spend);
     if (this.file) saveUsage(this.file, { fiveHour, sevenDay, spend });
     this.notify();
   }
@@ -129,6 +148,12 @@ export class UsageStore {
   }
 }
 
+/** Newest confirmation time among the windows. */
+function asOfOf(...windows: readonly (UsageWindow | null)[]): number {
+  return Math.max(0, ...windows.map((w) => w?.asOf ?? 0));
+}
+
+/** Same numbers (asOf aside). */
 function same(a: UsageWindow | null, b: UsageWindow | null): boolean {
   return a === b || (a !== null && b !== null && a.usedPercent === b.usedPercent && a.resetsAt === b.resetsAt);
 }

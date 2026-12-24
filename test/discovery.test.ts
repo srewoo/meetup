@@ -43,7 +43,7 @@ describe('discovery', () => {
     const now = Date.now();
     const store = new SessionStore(none, none, Date.now, none, none);
     const readState = (path: string): Promise<TranscriptState | null> =>
-      Promise.resolve({ turnEndedAt: now - 1_000, turnOpen: false, cwd: path.includes(A) ? '/Users/me/polish' : null, modifiedAt: now - 1_000 });
+      Promise.resolve({ turnEndedAt: now - 1_000, turnOpen: false, lastAssistantAt: null, cwd: path.includes(A) ? '/Users/me/polish' : null, modifiedAt: now - 1_000 });
     const added = await discoverSessions(store, { root: tree(now), now, readState });
     expect(added).toBe(1);
     expect(store.views().map((v) => v.id)).toEqual([A]);

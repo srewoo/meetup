@@ -59,6 +59,20 @@ export class ContextMeter {
   }
 }
 
+/** The model in use and how full its context window is. */
+export class SessionFacts {
+  model: string | null = null;
+  readonly context = new ContextMeter();
+
+  /** Returns true if the model changed. */
+  setModel(id: unknown): boolean {
+    const clean = modelIdOf(id);
+    if (!clean || clean === this.model) return false;
+    this.model = clean;
+    return true;
+  }
+}
+
 /** Where a title came from; a stronger source replaces a weaker one. */
 export const TitleRank = { prompt: 1, named: 2 } as const;
 type Rank = (typeof TitleRank)[keyof typeof TitleRank];

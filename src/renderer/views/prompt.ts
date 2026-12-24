@@ -43,6 +43,23 @@ export function permissionCard(s: SessionView, p: Of<'permission'>, a: Actions):
       h('button', { class: 'btn', text: a.draft(reasonKey).trim() ? 'Deny + send note' : 'Deny', onClick: deny }),
       handoffButton(s, p, a, 'VS Code'),
     ]),
+    alwaysRow(s, p, a),
+  ]);
+}
+
+/** "Always allow" with the exact rule it adds, so nothing is approved blind. */
+function alwaysRow(s: SessionView, p: Of<'permission'>, a: Actions): HTMLElement | null {
+  if (!p.always) return null;
+  const where = p.always.saved ? 'Saved to this project’s .claude/settings.local.json' : 'For this session only';
+  return h('div', { class: 'always' }, [
+    h('button', {
+      class: 'btn small',
+      text: 'Always allow',
+      label: `Always allow ${p.always.rule}`,
+      title: `Allow now and stop asking for ${p.always.rule}. ${where}.`,
+      onClick: () => a.resolve(s.id, p.id, { kind: 'allow', always: true }),
+    }),
+    h('code', { text: p.always.rule, title: `${p.always.rule} · ${where}` }),
   ]);
 }
 

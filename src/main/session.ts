@@ -6,17 +6,15 @@ import { clip, TASK_TOOLS } from './describeTool';
 import { DenialTracker } from './denials';
 import { canJumpTo } from './focus';
 import { HelperTracker } from './helpers';
-import { ContextMeter, liveStateOf, modelIdOf, PhaseClock, progressOf, SessionTitle, TitleRank } from './sessionParts';
-import { Freshness } from './sessionFreshness';
+import { liveStateOf, PhaseClock, progressOf, SessionFacts, SessionTitle, TitleRank } from './sessionParts';
+import { catchUp, Freshness, seedStatus } from './sessionFreshness';
+import { restoreActivity, type Activity } from './transcriptActivity';
 import type { TranscriptState } from './transcriptTurn';
 import { endStatus, ignoredStatus, notificationStatus, pendingStatus, permissionModeOf, startStatus, stopFailureStatus, type StatusUpdate } from './sessionText';
 import { StepTracker } from './stepTracker';
 import { TaskTracker } from './taskTracker';
 
 // One Claude Code session as seen through its hook events.
-
-/** A discovered session whose transcript moved this recently counts as working. */
-const SEED_ACTIVE_MS = 3 * 60_000;
 
 export class Session {
   readonly id: string;
@@ -36,8 +34,8 @@ export class Session {
   private readonly tasks = new TaskTracker();
   private readonly helpers = new HelperTracker();
   private pending: PendingPrompt | null = null;
-  private model: string | null = null;
-  private readonly context = new ContextMeter();
+  /** Model and context fill (the store updates them from the transcript and status line). */
+  readonly facts = new SessionFacts();
   private failures = 0;
   private permissionMode: PermissionMode | null = null;
   private stats: SessionStats | null = null;
@@ -58,8 +56,7 @@ export class Session {
     if (Object.keys(host).length > 0) this.host = { ...this.host, ...host };
     if (p.transcript_path && !p.agent_id) this.transcriptPath = p.transcript_path;
     if (p.session_title) this.title.set(p.session_title, TitleRank.named);
-    const fromHook = modelIdOf(p.model) ?? modelIdOf(p.to_model); // to_model: PostModelSwitch
-    if (fromHook) this.model = fromHook;
+    if (!this.facts.setModel(p.model)) this.facts.setModel(p.to_model); // to_model: PostModelSwitch
 
     if (p.hook_event_name === 'PostToolUseFailure') this.failures++;
     this.denials.apply(p); // before the subagent split: helpers get denied too
@@ -89,7 +86,7 @@ export class Session {
       case 'PostToolUse':
       case 'PostToolUseFailure':
         this.helpers.onParentTool(p);
-        this.context.fresh();
+        this.facts.context.fresh();
         if (!TASK_TOOLS.has(p.tool_name ?? '')) this.steps.finish(p, p.hook_event_name === 'PostToolUse' ? 'done' : 'failed');
         break;
       case 'PermissionDenied':
@@ -103,12 +100,12 @@ export class Session {
         this.setStatus(p.trigger === 'auto' ? 'Auto-compacting context…' : 'Compacting context…', 'working');
         break;
       case 'PostCompact':
-        this.context.compacted();
+        this.facts.context.compacted();
         // Auto compaction happens mid-turn and Claude carries on; /compact leaves it idle.
         this.setStatus('Context compacted', p.trigger === 'auto' ? 'working' : 'waiting');
         break;
       case 'Stop':
-        this.context.fresh();
+        this.facts.context.fresh();
         this.steps.finishRunning();
         this.setStatus('Done — your turn', 'done');
         break;
@@ -142,45 +139,32 @@ export class Session {
     this.update(ignoredStatus(kind));
   }
 
-  /** Periodic transcript check. A turn that ended after our last hook means Stop was lost. True if the view changed. */
-  reconcile(t: TranscriptState): boolean {
+  /** Transcript check: catches a lost Stop, and a turn that started without a hook. True if the view changed. */
+  reconcile(t: TranscriptState, now = Date.now()): boolean {
     const silentBefore = this.freshness.hooksSilent(this.updatedAt);
     const moved = this.freshness.seen(t.modifiedAt);
-    const ended = t.turnEndedAt !== null && this.phase === 'working' && this.pending === null && t.turnEndedAt > this.updatedAt;
-    if (ended) {
+    const found = catchUp(t, this.phase, this.pending !== null, this.updatedAt, now);
+    if (found === 'ended') {
       this.steps.finishRunning();
       this.setStatus('Done — your turn', 'done');
-    }
-    return ended || (moved && this.phase === 'working') || silentBefore !== this.freshness.hooksSilent(this.updatedAt);
+    } else if (found === 'resumed') this.setStatus('Working…', 'working');
+    return found !== null || (moved && this.phase === 'working') || silentBefore !== this.freshness.hooksSilent(this.updatedAt);
   }
 
-  /** A session found on disk at startup, before any hook from it. */
+  /** A session found on disk, before any hook from it. */
   seed(path: string, t: TranscriptState, now: number): void {
     this.transcriptPath = path;
     if (t.cwd) this.cwd = t.cwd;
     this.updatedAt = t.modifiedAt;
     this.freshness.seen(t.modifiedAt);
-    if (t.turnEndedAt !== null) this.setStatus('Done — your turn', 'done');
-    else if (t.turnOpen && now - t.modifiedAt < SEED_ACTIVE_MS) this.setStatus('Working…', 'working');
-    else this.setStatus('Idle', 'waiting');
+    this.update({ ...seedStatus(t, now), highlight: false });
   }
 
-  /** Returns true if the model changed. */
-  setModel(id: string): boolean {
-    const clean = modelIdOf(id);
-    if (!clean || clean === this.model) return false;
-    this.model = clean;
+  /** Steps, task list and failures read back from the transcript; only while hooks have told us nothing. True if applied. */
+  restore(a: Activity): boolean {
+    if (this.steps.recent(1).length > 0 || this.tasks.list().length > 0) return false;
+    this.failures = restoreActivity(a, this.steps, this.tasks, this.phase === 'working');
     return true;
-  }
-
-  /** Exact fill reported by the status line. Returns true if it changed. */
-  setContextPercent(percent: number, window: number): boolean {
-    return this.context.setPercent(percent, window);
-  }
-
-  /** Estimated fill from the transcript. Returns true if it changed. */
-  setContextTokens(tokens: number, guessWindow: number): boolean {
-    return this.context.setTokens(tokens, guessWindow);
   }
 
   /** Status-line facts; a /rename name becomes the title. Returns true if anything changed. */
@@ -195,8 +179,9 @@ export class Session {
     return this.stats?.pr?.url ?? null;
   }
 
-  currentModel(): string | null {
-    return this.model;
+  /** Repository name, as the list groups it; null before the cwd is known. */
+  repo(): string | null {
+    return this.cwd ? workspaceOf(this.cwd, this.stats?.worktree ?? null).repo : null;
   }
 
   hasTitle(): boolean {
@@ -238,8 +223,8 @@ export class Session {
       helpers: this.helpers.views(this.colorIndex),
       colorIndex: this.colorIndex,
       canJump: canJumpTo(this.host, this.cwd),
-      model: this.model,
-      context: this.context.view(),
+      model: this.facts.model,
+      context: this.facts.context.view(),
       failures: this.failures,
       permissionMode: this.permissionMode,
       stats: this.stats,

@@ -8,7 +8,7 @@ const PATH = '/Users/me/.claude/projects/x/s1.jsonl';
 const none = (): Promise<null> => Promise.resolve(null);
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 const state = (t: Partial<TranscriptState>): (() => Promise<TranscriptState>) => () =>
-  Promise.resolve({ turnEndedAt: null, turnOpen: false, cwd: '/Users/me/polish', modifiedAt: Date.now(), ...t });
+  Promise.resolve({ turnEndedAt: null, turnOpen: false, lastAssistantAt: null, cwd: '/Users/me/polish', modifiedAt: Date.now(), ...t });
 
 const ev = (p: Partial<HookPayload> & { hook_event_name: string }): Envelope => ({
   payload: { session_id: 's1', cwd: '/Users/me/polish', transcript_path: PATH, ...p },
@@ -27,7 +27,7 @@ describe('transcript state', () => {
       line({ type: 'ai-title' }),
       line({ type: 'attachment', timestamp: '2026-12-01T10:00:03.000Z' }),
     ].join('\n');
-    expect(transcriptStateFromJsonl(jsonl)).toEqual({ turnEndedAt: Date.parse('2026-12-01T10:00:02.000Z'), turnOpen: false, cwd: '/Users/me/polish' });
+    expect(transcriptStateFromJsonl(jsonl)).toEqual({ turnEndedAt: Date.parse('2026-12-01T10:00:02.000Z'), turnOpen: false, lastAssistantAt: null, cwd: '/Users/me/polish' });
   });
 
   it('reports an open turn when a user/assistant entry follows the last end', () => {
@@ -36,7 +36,7 @@ describe('transcript state', () => {
       line({ type: 'user', message: { role: 'user' }, timestamp: '2026-12-01T10:01:00.000Z' }),
       line({ type: 'assistant', message: { role: 'assistant' }, timestamp: '2026-12-01T10:01:05.000Z' }),
     ].join('\n');
-    expect(transcriptStateFromJsonl(jsonl)).toMatchObject({ turnEndedAt: null, turnOpen: true });
+    expect(transcriptStateFromJsonl(jsonl)).toMatchObject({ turnEndedAt: null, turnOpen: true, lastAssistantAt: Date.parse('2026-12-01T10:01:05.000Z') });
   });
 
   it('ignores subagent lines, relative cwds and non-conversation entries', () => {
@@ -44,7 +44,7 @@ describe('transcript state', () => {
     const end = line({ type: 'system', subtype: 'turn_duration', timestamp: '2026-12-01T10:00:02.000Z' });
     expect(lastTurnEndFromJsonl(`${end}\n${sidechain}`)).toBe(Date.parse('2026-12-01T10:00:02.000Z'));
     expect(transcriptStateFromJsonl(`${end}\n${sidechain}`).cwd).toBeNull();
-    expect(transcriptStateFromJsonl(line({ type: 'mode' }))).toEqual({ turnEndedAt: null, turnOpen: false, cwd: null });
+    expect(transcriptStateFromJsonl(line({ type: 'mode' }))).toEqual({ turnEndedAt: null, turnOpen: false, lastAssistantAt: null, cwd: null });
   });
 });
 
@@ -106,7 +106,7 @@ describe('SessionStore.reconcile', () => {
 });
 
 describe('SessionStore.seed', () => {
-  const t = (p: Partial<TranscriptState>): TranscriptState => ({ turnEndedAt: null, turnOpen: false, cwd: '/Users/me/polish', modifiedAt: Date.now(), ...p });
+  const t = (p: Partial<TranscriptState>): TranscriptState => ({ turnEndedAt: null, turnOpen: false, lastAssistantAt: null, cwd: '/Users/me/polish', modifiedAt: Date.now(), ...p });
 
   it('shows a discovered session as done, working or idle from its transcript', () => {
     const store = new SessionStore(none, none, Date.now, none, none);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { askQuestionInputSchema, type BrokerReply, type Envelope } from '../shared/hookEvent';
 import type { PendingPrompt, PromptResolution } from '../shared/types';
+import { alwaysAllowFrom, type AlwaysAllow } from './alwaysAllow';
 import { clip, describeTool } from './describeTool';
 import type { SessionStore } from './sessionStore';
 
@@ -12,6 +13,8 @@ import type { SessionStore } from './sessionStore';
 interface Waiting {
   readonly sessionId: string;
   readonly kind: PendingPrompt['kind'];
+  /** The rule "always allow" would add (permissions only). */
+  readonly always: AlwaysAllow | null;
   readonly finish: (reply: BrokerReply) => void;
 }
 
@@ -58,7 +61,8 @@ export class PromptBroker {
   request(envelope: Envelope, signal: AbortSignal): Promise<BrokerReply> {
     const { payload } = envelope;
     this.store.apply(envelope);
-    const prompt = this.buildPrompt(envelope);
+    const always = payload.hook_event_name === 'PermissionRequest' ? alwaysAllowFrom((payload as Record<string, unknown>).permission_suggestions) : null;
+    const prompt = this.buildPrompt(envelope, always);
     if (!prompt) return Promise.resolve({ resolution: 'handoff' });
     if (prompt.kind !== 'reply' && this.opts.isWatching?.() === false) {
       this.store.setPending(payload.session_id, null, ASKED_IN_VSCODE);
@@ -84,6 +88,7 @@ export class PromptBroker {
       this.waiting.set(prompt.id, {
         sessionId: payload.session_id,
         kind: prompt.kind,
+        always,
         finish: (reply) => finish(reply, statusAfterReply(reply)),
       });
     });
@@ -92,7 +97,7 @@ export class PromptBroker {
   resolve(sessionId: string, promptId: string, resolution: PromptResolution): boolean {
     const w = this.waiting.get(promptId);
     if (w?.sessionId !== sessionId || !VALID[resolution.kind].has(w.kind)) return false;
-    w.finish(toReply(resolution));
+    w.finish(toReply(resolution, w.always));
     return true;
   }
 
@@ -101,7 +106,7 @@ export class PromptBroker {
     for (const w of [...this.waiting.values()]) w.finish({ resolution: 'handoff' });
   }
 
-  private buildPrompt(envelope: Envelope): PendingPrompt | null {
+  private buildPrompt(envelope: Envelope, always: AlwaysAllow | null): PendingPrompt | null {
     const { payload } = envelope;
     const id = randomUUID();
     const hold = this.opts.holdMs;
@@ -114,7 +119,7 @@ export class PromptBroker {
     if (payload.hook_event_name === 'PermissionRequest') {
       const toolName = payload.tool_name ?? 'tool';
       const d = describeTool(toolName, payload.tool_input);
-      return { kind: 'permission', id, toolName, summary: d.detail || d.status, expiresAt };
+      return { kind: 'permission', id, toolName, summary: d.detail || d.status, always: always && { rule: always.rule, saved: always.saved }, expiresAt };
     }
     if (payload.hook_event_name === 'Stop' && !payload.agent_id && this.opts.replyEnabled()) {
       const lastMessage = clip(payload.last_assistant_message ?? '', 220);
@@ -124,8 +129,10 @@ export class PromptBroker {
   }
 }
 
-function toReply(r: PromptResolution): BrokerReply {
+function toReply(r: PromptResolution, always: AlwaysAllow | null): BrokerReply {
   switch (r.kind) {
+    case 'allow':
+      return r.always && always ? { resolution: 'allow', permissions: always.updates.map((u) => ({ ...u })) } : { resolution: 'allow' };
     case 'answer':
       return { resolution: 'answer', answers: { ...r.answers } };
     case 'deny':
@@ -140,7 +147,7 @@ function toReply(r: PromptResolution): BrokerReply {
 function statusAfterReply(reply: BrokerReply): string | undefined {
   switch (reply.resolution) {
     case 'allow':
-      return 'Allowed ✓';
+      return reply.permissions?.length ? 'Allowed ✓ · won’t ask again' : 'Allowed ✓';
     case 'deny':
       return reply.message ? 'Denied ✕ · told Claude why' : 'Denied ✕';
     case 'answer':

@@ -1,6 +1,6 @@
 [package]
 name = "meetup-native"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 publish = false
 description = "Native Claude Code hook and status-line relay for meetUp (replaces running hook.js in Electron's Node mode)."

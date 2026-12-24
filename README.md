@@ -33,6 +33,7 @@ the new hooks. Remove everything with `npm run hooks:uninstall`.
 |---|---|
 | See an agent's steps | Click its row (Esc / ‹ to go back) |
 | Approve a permission | **Allow** / **Deny** on the row |
+| Stop being asked for the same thing | **Always allow** under the buttons: it shows the exact rule Claude Code suggests (e.g. `Bash(npm run *)`) and saves it to the project's `.claude/settings.local.json` |
 | Answer a question | Click an option (multi-select → **Submit**) |
 | Let VS Code handle it instead | **Answer in VS Code · Ns** |
 | Jump to the agent's window | ↗ (Terminal / iTerm: the exact tab) |
@@ -40,6 +41,8 @@ the new hooks. Remove everything with `npm run hooks:uninstall`.
 | Fix an agent that keeps getting refused | Open it → **Blocked by permissions** → **Copy** the allow rule |
 | Open / close a repo's group, or the idle ones | Click the group header, or **Earlier** |
 | Cross off a finished session | ✕ |
+| Find an agent in a long list | Type in **Filter agents** (press `/`); it appears from 6 agents up. Agents waiting on you are never filtered out |
+| See what agents cost and finished, per day and repo | ⋯ → **History** (last 30 days) |
 | Show / hide the widget | `Ctrl+Option+M` (Windows: `Ctrl+Alt+M`), or the **◉ meetUp** menu-bar item / tray icon |
 | Switch light / dark | ☀/☾ button next to mute (cycles Match system → Light → Dark) |
 | Change wait time, theme, width | ◉ menu → **Wait in widget…**, **Appearance**, **Width** |
@@ -93,6 +96,12 @@ hook.js command keeps working.
   only what it shows (paths, cwd and the transcript are never sent):
   - **Usage limits** for the footer rings (amber ≥ 75%, red ≥ 90%): 5-hour, weekly and, on
     API / Enterprise plans, the spend cap. The footer stays hidden on plans that report none.
+    Limits are per account, but each session only knows the numbers from its own last API
+    response and keeps re-sending them while idle. So the ring follows the newest reading from
+    a session that provably just heard from the API (its API time or cost grew, or the numbers
+    changed), up **or down**. A ring nobody has confirmed for 15 minutes is dimmed and shown as
+    `~40%`; its tooltip says how old it is. Claude Code's status line carries the 5-hour and
+    all-models weekly limits only, so a per-model weekly limit can't be shown.
   - **Per agent:** cost, lines added/removed, a **prompt-cache countdown** on idle agents
     (`cache 4m`: reply before it reaches *cold* and the next message costs much less), a
     `PR #N` chip that opens the pull request, the `/rename` name as the title, and ⚡ for fast mode.
@@ -117,6 +126,10 @@ hook.js command keeps working.
   `AskUserQuestion`) are *held*: hook.js long-polls `/prompt` until you decide.
   The reply becomes the documented hook output (`decision.behavior`, or
   `updatedInput.answers`).
+- **Always allow** sends one of Claude Code's own `permission_suggestions` back as
+  `decision.updatedPermissions`. meetUp never writes a rule of its own: it prefers the suggestion
+  saved to `.claude/settings.local.json`, falls back to a session-only one, never uses a shared
+  or user-wide one, and shows no button when Claude Code suggests nothing.
 
 ### The one trade-off, and how meetUp keeps it small
 
@@ -168,6 +181,21 @@ reply, meetUp watches for the event that should follow. If VS Code shows its own
 dialog anyway, or the agent goes idle instead of continuing, the session is
 flagged and a banner says to answer in VS Code until meetUp is updated.
 
+## CPU and memory
+
+The widget is meant to sit open all day, so it does as little as it can:
+
+- Robots animate at 8 fps (2 fps when every agent is idle), and each frame restyles only the
+  animated elements, not the whole widget.
+- While hidden, nothing is redrawn and no timers tick; snapshots slow to one a second and only
+  drive sounds and notifications.
+- A snapshot is built once per push (at most 4 a second) and feeds the notifications too. The
+  first change after a quiet spell is sent at once, so an agent that starts needing you shows
+  without the 250 ms wait.
+- Transcripts are watched by the OS instead of polled; a catch-up reads the file's tail once
+  for turn state, model and context together.
+- History is fetched only when its screen opens, and every in-memory list is bounded.
+
 ## Development
 
 ```bash
@@ -208,14 +236,23 @@ removes the value; upgrading keeps it.
 
 ## Keeping data fresh
 
-Hooks are fire-and-forget, so one can occasionally be lost. meetUp catches up from the
-transcripts (`~/.claude/projects/**.jsonl`; only entry types, timestamps, cwd, model and token
-counts are read):
+Hooks are fire-and-forget, so one can be lost, arrive late, or never load in a session. The
+transcripts (`~/.claude/projects/**.jsonl`) are what Claude Code actually did, so meetUp follows
+them too. It reads entry types, timestamps, cwd, model, token counts and tool names; tool inputs
+are used only for the step label, exactly as with hooks, and message text and tool output are
+never kept.
 
-- **Every 2 minutes** it re-reads each live session's model and context, and moves an agent
-  stuck on "working" to done if its transcript shows the turn already ended.
-- **On launch** it lists sessions whose transcript changed in the last hour, so agents that were
-  idle while meetUp was closed show up right away.
+- **Within about a second** of a transcript write (one recursive file watcher, batched to one
+  check per session per second) the agent catches up:
+  - stuck on "working" although its turn ended (a lost `Stop`) → done;
+  - shown as done although the model is replying again (the hook that started the turn was lost,
+    or hooks aren't loaded) → working;
+  - model and context fill are re-read (at most every 10 s per session).
+- **A session meetUp has no hooks from** shows up as soon as its transcript changes, with its
+  recent steps, task list and failure count rebuilt from the transcript. The same rebuild runs on
+  launch for sessions active in the last hour, so a restart no longer shows agents with no steps.
+- **Every 5 minutes**, as a safety net if the OS drops watch events, live sessions are caught up
+  again and the transcripts folder is re-scanned.
 - **`quiet 12m`** on a working agent: no hook and no transcript write for 10+ minutes (a hung
   command or stalled call).
 - **`no hooks`** on an agent: its transcript keeps changing but no hooks arrive. Restart that
@@ -225,8 +262,11 @@ counts are read):
 
 **Notify when an agent needs me** (◉ menu, on by default) sends one system notification when
 an agent starts asking for a permission or answer while the widget is hidden or you're away.
-The footer also shows **today's spend** across agents, added up from their status lines
-(approximate: a session first seen today counts its whole total). It's kept in `~/.meetup/cost.json`,
+The footer also shows **today's spend** across agents, added up from their status lines. A
+session that began before today starts from a baseline, so only what it spends from then on
+counts; spend made while meetUp was closed by such a session is not seen, so treat the total as
+a floor. It's kept in `~/.meetup/cost.json` together with the last 30 days of per-repository
+spend and finished turns (the **History** screen),
 and the last usage rings in `~/.meetup/usage.json`, so the footer is back right after a restart or update
 instead of waiting for a session to redraw its status line.
 
@@ -239,7 +279,12 @@ instead of waiting for a session to redraw its status line.
   editor tab inside that window. The Claude desktop app has no documented link to one
   session, so ↗ brings the app to the front. On Windows it works for VS Code-family
   editors only. There's no way to target a Windows Terminal tab, so ↗ is hidden there.
-- Every tool call runs a short Node process for the hook (~40–80 ms).
+- Every tool call runs the hook: ~13 ms with the native binary, ~40–90 ms when meetUp has to fall
+  back to `hook.js`.
+- Sessions on another machine (SSH remotes, dev containers, cloud) can't reach meetUp: hooks post
+  to `127.0.0.1` where Claude Code runs. Opening the server to the network is deliberately not offered.
+- Task lists rebuilt from a transcript use `TodoWrite` only; `TaskCreate`/`TaskUpdate` lists come
+  back with the session's next hook.
 
 ## Packaging for coworkers
 

@@ -4,6 +4,10 @@ import type { PromptResolution } from '../../shared/types';
 export interface Actions {
   readonly open: (sessionId: string) => void;
   readonly back: () => void;
+  /** Show per-day spend and finished turns. */
+  readonly openHistory: () => void;
+  /** Empty the list's filter box. */
+  readonly clearFilter: () => void;
   readonly resolve: (sessionId: string, promptId: string, resolution: PromptResolution) => void;
   readonly dismiss: (sessionId: string) => void;
   readonly jump: (sessionId: string) => void;
@@ -41,4 +45,6 @@ export interface HeaderState {
   /** Repo groups the user closed (keys from listLayout.groupKey). */
   readonly closedGroups: ReadonlySet<string>;
   readonly showEarlier: boolean;
+  /** Text in the list's filter box ('' = show everyone). */
+  readonly filter: string;
 }

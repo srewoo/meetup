@@ -1,11 +1,12 @@
-import { defaultWindow } from '../shared/contextWindow';
 import type { Envelope, HookPayload, HostInfo } from '../shared/hookEvent';
 import { compareSessions } from '../shared/listLayout';
 import { toStats, type SessionStatsReport } from '../shared/sessionStats';
 import type { ContractKind, PendingPrompt, SessionView } from '../shared/types';
 import { Session } from './session';
+import { readActivity, type Activity } from './transcriptActivity';
 import { readLastContextTokens } from './transcriptContext';
 import { readLastModel } from './transcriptModel';
+import { TranscriptSync } from './transcriptSync';
 import { readFirstPrompt } from './transcriptTitle';
 import { readTranscriptState, type TranscriptState } from './transcriptTurn';
 
@@ -17,17 +18,15 @@ const MAX_SESSIONS = 50;
 export const COLOR_COUNT = 8;
 const ENDED_TTL_MS = 2 * 60_000;
 const IDLE_TTL_MS = 6 * 60 * 60_000;
-/** Re-read a session's transcript tail for its model at most this often. */
-const MODEL_REFRESH_MS = 10_000;
+/** Sessions the user crossed off (or that ended): a late transcript write must not bring them back. */
+const MAX_GONE = 200;
 /** Events after which the model may have changed (a turn started or ended). */
 const MODEL_EVENTS: ReadonlySet<string> = new Set(['SessionStart', 'UserPromptSubmit', 'Stop', 'PostToolUse']);
 
 type Reader = (path: string) => Promise<string | null>;
 type CountReader = (path: string) => Promise<number | null>;
 type StateReader = (path: string) => Promise<TranscriptState | null>;
-
-/** Context-window sizes Claude Code reported, per model (bounded). */
-const MAX_KNOWN_WINDOWS = 20;
+type ActivityReader = (path: string) => Promise<Activity | null>;
 
 export interface ContextReport {
   readonly used_percentage: number;
@@ -39,45 +38,70 @@ export class SessionStore {
   private readonly sessions = new Map<string, Session>();
   private readonly listeners = new Set<() => void>();
   private readonly eventListeners = new Set<(payload: HookPayload) => void>();
-  private readonly titleLookups = new Set<string>();
-  private readonly modelCheckedAt = new Map<string, number>();
-  private readonly windows = new Map<string, number>();
+  private readonly gone = new Set<string>();
+  private readonly discovering = new Set<string>();
+  private readonly sync: TranscriptSync;
 
   constructor(
-    private readonly titleReader: Reader = readFirstPrompt,
-    private readonly modelReader: Reader = readLastModel,
+    titleReader: Reader = readFirstPrompt,
+    modelReader: Reader = readLastModel,
     private readonly now: () => number = Date.now,
-    private readonly contextReader: CountReader = readLastContextTokens,
+    contextReader: CountReader = readLastContextTokens,
     private readonly stateReader: StateReader = readTranscriptState,
-  ) {}
+    activityReader: ActivityReader = readActivity,
+  ) {
+    this.sync = new TranscriptSync(
+      { title: titleReader, model: modelReader, context: contextReader, state: stateReader, activity: activityReader },
+      now,
+      (s) => this.sessions.get(s.id) === s,
+      () => this.emit(),
+    );
+  }
 
   /**
-   * Catch-up pass from each live session's transcript, for when hook events
-   * are lost or late: re-reads model and context (ignoring the throttle),
-   * moves an agent stuck on "working" to done if its turn already ended, and
-   * notes transcript activity for the quiet / no-hooks warnings.
+   * Catch-up pass over every live session's transcript (the slow safety net
+   * behind the file watcher): model, context and turn state, ignoring the throttle.
    */
   reconcile(): void {
     for (const s of this.sessions.values()) {
-      const path = s.transcriptPath;
-      if (s.endedAt !== null || !path) continue;
-      this.modelCheckedAt.delete(s.id);
-      this.refreshModel(s, path);
-      void this.stateReader(path)
-        .then((t) => {
-          if (t !== null && this.sessions.get(s.id) === s && s.reconcile(t)) this.emit();
-        })
-        .catch(() => undefined);
+      if (s.endedAt !== null || !s.transcriptPath) continue;
+      this.sync.refreshModel(s, s.transcriptPath, true);
+      this.sync.catchUp(s);
     }
   }
 
-  /** Adds a session found on disk (startup discovery). Never replaces a live one. */
+  /**
+   * A transcript file just changed (file watcher). A known session catches up
+   * from it at once; an unknown one is a session meetUp has no hooks from, so
+   * it is read and added.
+   */
+  touch(id: string, path: string): void {
+    const s = this.sessions.get(id);
+    if (s) {
+      if (s.endedAt !== null) return;
+      s.transcriptPath ??= path;
+      this.sync.refreshModel(s, path);
+      this.sync.catchUp(s);
+      return;
+    }
+    if (this.gone.has(id) || this.discovering.has(id) || this.sessions.size >= MAX_SESSIONS) return;
+    this.discovering.add(id);
+    void this.stateReader(path)
+      .then((t) => {
+        if (t?.cwd) this.seed(id, path, t);
+      })
+      .catch(() => undefined)
+      .finally(() => this.discovering.delete(id));
+  }
+
+  /** Adds a session found on disk (discovery). Never replaces a live one or one the user crossed off. */
   seed(id: string, path: string, t: TranscriptState): boolean {
-    if (this.sessions.has(id) || this.sessions.size >= MAX_SESSIONS) return false;
+    if (this.sessions.has(id) || this.gone.has(id) || this.sessions.size >= MAX_SESSIONS) return false;
     const s = this.get(id);
     s.seed(path, t, this.now());
-    this.recoverTitle(s, path);
-    this.refreshModel(s, path);
+    this.sync.recoverTitle(s, path);
+    this.sync.refreshModel(s, path);
+    this.sync.restore(s, path);
     this.emit();
     return true;
   }
@@ -101,41 +125,17 @@ export class SessionStore {
     if (payload.hook_event_name === 'SessionEnd' && !this.sessions.has(payload.session_id)) return;
     const session = this.get(payload.session_id);
     session.apply(payload, host);
-    this.recoverTitle(session, payload.transcript_path);
-    if (MODEL_EVENTS.has(payload.hook_event_name) && !payload.agent_id) this.refreshModel(session, payload.transcript_path);
+    this.gone.delete(payload.session_id); // a hook from it: it is alive again
+    this.sync.recoverTitle(session, payload.transcript_path);
+    if (MODEL_EVENTS.has(payload.hook_event_name) && !payload.agent_id) this.sync.refreshModel(session, payload.transcript_path);
     this.emit();
-  }
-
-  /** Throttled transcript-tail read; failures are ignored. */
-  private refreshModel(session: Session, transcriptPath: string | undefined): void {
-    if (!transcriptPath) return;
-    const last = this.modelCheckedAt.get(session.id);
-    const t = this.now();
-    if (last !== undefined && t - last < MODEL_REFRESH_MS) return;
-    this.modelCheckedAt.set(session.id, t);
-    void this.modelReader(transcriptPath)
-      .then((model) => {
-        if (model && this.sessions.get(session.id) === session && session.setModel(model)) this.emit();
-      })
-      .catch(() => undefined);
-    void this.contextReader(transcriptPath)
-      .then((tokens) => {
-        if (tokens === null || this.sessions.get(session.id) !== session) return;
-        const model = session.currentModel();
-        const window = (model ? this.windows.get(model) : undefined) ?? defaultWindow(model, tokens);
-        if (session.setContextTokens(tokens, window)) this.emit();
-      })
-      .catch(() => undefined);
   }
 
   /** Exact context fill from a status line. Never creates a session. */
   setContext(sessionId: string, report: ContextReport): void {
-    if (report.model) {
-      if (!this.windows.has(report.model) && this.windows.size >= MAX_KNOWN_WINDOWS) this.windows.clear();
-      this.windows.set(report.model, report.window_size);
-    }
+    if (report.model) this.sync.learnWindow(report.model, report.window_size);
     const s = this.sessions.get(sessionId);
-    if (s?.setContextPercent(report.used_percentage, report.window_size)) this.emit();
+    if (s?.facts.context.setPercent(report.used_percentage, report.window_size)) this.emit();
   }
 
   /** Cost, cache, PR… from a status line. Never creates a session. */
@@ -147,20 +147,6 @@ export class SessionStore {
   /** The session's PR link (already validated as https when it arrived). */
   prUrl(sessionId: string): string | null {
     return this.sessions.get(sessionId)?.prUrl() ?? null;
-  }
-
-  /** One transcript lookup per untitled session; failures are ignored. */
-  private recoverTitle(session: Session, transcriptPath: string | undefined): void {
-    if (session.hasTitle() || !transcriptPath || this.titleLookups.has(session.id)) return;
-    this.titleLookups.add(session.id);
-    void this.titleReader(transcriptPath)
-      .then((title) => {
-        if (title && this.sessions.get(session.id) === session && !session.hasTitle()) {
-          session.setTitleIfMissing(title);
-          this.emit();
-        }
-      })
-      .catch(() => undefined);
   }
 
   setPending(sessionId: string, prompt: PendingPrompt | null, statusAfter?: string): void {
@@ -182,9 +168,9 @@ export class SessionStore {
   }
 
   dismiss(sessionId: string): boolean {
-    this.titleLookups.delete(sessionId);
-    this.modelCheckedAt.delete(sessionId);
+    this.sync.forget(sessionId);
     const removed = this.sessions.delete(sessionId);
+    if (removed) this.markGone(sessionId);
     if (removed) this.emit();
     return removed;
   }
@@ -224,7 +210,8 @@ export class SessionStore {
       const stale = now - s.updatedAt > IDLE_TTL_MS && s.pendingPrompt() === null;
       if (ended || stale) {
         this.sessions.delete(id);
-        this.modelCheckedAt.delete(id);
+        this.sync.forget(id);
+        if (ended) this.markGone(id);
         changed = true;
       }
     }
@@ -239,6 +226,16 @@ export class SessionStore {
       this.sessions.set(id, s);
     }
     return s;
+  }
+
+  private markGone(id: string): void {
+    this.gone.add(id);
+    if (this.gone.size > MAX_GONE) this.gone.delete(this.gone.values().next().value as string);
+  }
+
+  /** Repository a session works in (for cost history); null if unknown. */
+  repoOf(sessionId: string): string | null {
+    return this.sessions.get(sessionId)?.repo() ?? null;
   }
 
   /** Lowest colour not used by a live session, so agents never share one

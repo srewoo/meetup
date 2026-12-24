@@ -38,13 +38,29 @@ function modelOf(entry: unknown): string | null {
   return model;
 }
 
-/** Last TAIL_BYTES of a transcript, or null if the path isn't one. */
-export async function readTail(path: string): Promise<string | null> {
+/** Reads in flight, by "path|bytes". Callers that ask in the same moment share one read. */
+const inFlight = new Map<string, Promise<string | null>>();
+
+/**
+ * Last `bytes` of a transcript, or null if the path isn't one. A catch-up
+ * needs the turn state, the model and the token count at once; they share a
+ * single read, and nothing is kept once it settles.
+ */
+export function readTail(path: string, bytes = TAIL_BYTES): Promise<string | null> {
+  const key = `${path}|${bytes}`;
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const read = readTailNow(path, bytes).finally(() => inFlight.delete(key));
+  inFlight.set(key, read);
+  return read;
+}
+
+async function readTailNow(path: string, bytes: number): Promise<string | null> {
   if (!isTranscriptPath(path)) return null;
   const handle = await open(path, 'r');
   try {
     const { size } = await handle.stat();
-    const length = Math.min(size, TAIL_BYTES);
+    const length = Math.min(size, bytes);
     const buf = Buffer.alloc(length);
     const { bytesRead } = await handle.read(buf, 0, length, size - length);
     return buf.subarray(0, bytesRead).toString('utf8');

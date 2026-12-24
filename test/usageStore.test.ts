@@ -22,8 +22,8 @@ describe('UsageStore', () => {
     const store = new UsageStore(() => NOW);
     store.apply(report(86, 22));
     expect(store.view()).toEqual({
-      fiveHour: { usedPercent: 86, resetsAt: sec(NOW + 3_600_000) * 1000 },
-      sevenDay: { usedPercent: 22, resetsAt: sec(NOW + 86_400_000) * 1000 },
+      fiveHour: { usedPercent: 86, resetsAt: sec(NOW + 3_600_000) * 1000, asOf: 0 },
+      sevenDay: { usedPercent: 22, resetsAt: sec(NOW + 86_400_000) * 1000, asOf: 0 },
       spend: null,
     });
   });
@@ -35,7 +35,7 @@ describe('UsageStore', () => {
     expect(store.view()).toEqual({
       fiveHour: null,
       sevenDay: null,
-      spend: { usedPercent: 62.8, resetsAt: spend_limit.resets_at * 1000, usedUsd: 314.12, limitUsd: 500, period: 'monthly' },
+      spend: { usedPercent: 62.8, resetsAt: spend_limit.resets_at * 1000, asOf: 0, usedUsd: 314.12, limitUsd: 500, period: 'monthly' },
     });
   });
 
@@ -142,5 +142,70 @@ describe('usageBody (status-line relay)', () => {
 describe('levelOf', () => {
   it('turns amber at 75% and red at 90%', () => {
     expect([0, 74, 75, 89, 90, 120].map((p) => levelOf(p))).toEqual(['ok', 'ok', 'warn', 'warn', 'crit', 'crit']);
+  });
+});
+
+describe('UsageStore: newest fresh reading wins', () => {
+  const WEEK_RESET = sec(NOW + 2 * 86_400_000);
+  const from = (session_id: string, seven: number, apiMs: number) => ({
+    session_id,
+    rate_limits: { seven_day: { used_percentage: seven, resets_at: WEEK_RESET } },
+    stats: { api_duration_ms: apiMs },
+  });
+
+  it('comes back down when a session that just heard from the API reports less (89% stuck until the reset)', () => {
+    let now = NOW;
+    const store = new UsageStore(() => now);
+    store.apply(from('a', 89, 1_000));
+    expect(store.view()?.sevenDay?.usedPercent).toBe(89);
+    store.apply(from('b', 17, 500)); // b's first report: its age is unknown
+    expect(store.view()?.sevenDay?.usedPercent).toBe(89);
+    now += 5_000;
+    store.apply(from('b', 17, 900)); // b made an API call since → its 17% is current
+    expect(store.view()?.sevenDay).toEqual({ usedPercent: 17, resetsAt: WEEK_RESET * 1000, asOf: now });
+  });
+
+  it('ignores an idle session re-sending old numbers, higher or lower', () => {
+    const store = new UsageStore(() => NOW);
+    store.apply(from('a', 10, 100));
+    store.apply(from('a', 40, 200)); // fresh
+    store.apply(from('idle', 70, 100));
+    store.apply(from('idle', 70, 100)); // unchanged, no API time: still unverified
+    store.apply(from('idle2', 5, 100));
+    expect(store.view()?.sevenDay?.usedPercent).toBe(40);
+  });
+
+  it('treats changed numbers from the same session as fresh even without stats', () => {
+    const store = new UsageStore(() => NOW);
+    const plain = (seven: number) => ({ session_id: 'a', rate_limits: { seven_day: { used_percentage: seven, resets_at: WEEK_RESET } } });
+    store.apply(plain(50));
+    store.apply(plain(20));
+    expect(store.view()?.sevenDay?.usedPercent).toBe(20);
+  });
+
+  it('records when a reading was confirmed, and re-notifies at most once a minute for unchanged numbers', () => {
+    let now = NOW;
+    const store = new UsageStore(() => now);
+    const changes = vi.fn();
+    store.onChange(changes);
+    store.apply(from('a', 30, 100));
+    expect(store.view()?.sevenDay?.asOf).toBe(0); // first report: age unknown
+    now += 1_000;
+    store.apply(from('a', 30, 200));
+    expect(store.view()?.sevenDay?.asOf).toBe(now);
+    const calls = changes.mock.calls.length;
+    now += 10_000;
+    store.apply(from('a', 30, 300));
+    expect(changes.mock.calls.length).toBe(calls); // same numbers, confirmed 10 s later: no redraw
+    now += 60_000;
+    store.apply(from('a', 30, 400));
+    expect(changes.mock.calls.length).toBe(calls + 1);
+    expect(store.view()?.sevenDay?.asOf).toBe(now);
+  });
+
+  it('never takes a window that has already reset', () => {
+    const store = new UsageStore(() => NOW);
+    store.apply({ session_id: 'a', rate_limits: { five_hour: { used_percentage: 99, resets_at: sec(NOW - 60_000) } } });
+    expect(store.view()).toBeNull();
   });
 });

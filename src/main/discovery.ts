@@ -5,11 +5,16 @@ import { log } from './logger';
 import type { SessionStore } from './sessionStore';
 import { readTranscriptState, type TranscriptState } from './transcriptTurn';
 
-// Startup discovery. meetUp only hears about a session when it fires a hook,
-// so after a restart an idle agent (one waiting on you) would stay invisible.
+// Discovery, at launch and then every few minutes. meetUp only hears about a
+// session when it fires a hook, so after a restart an idle agent (one waiting
+// on you) would stay invisible, and so would a session whose hooks never
+// loaded. The file watcher (transcriptWatch.ts) finds the latter within a
+// second; this scan is the safety net behind it.
 // This lists main-thread transcripts (~/.claude/projects/<project>/<id>.jsonl,
 // not the subagent files below them) changed recently and seeds the store.
 
+/** Where Claude Code keeps transcripts: <project>/<session id>.jsonl. */
+export const TRANSCRIPTS_DIR = join(homedir(), '.claude', 'projects');
 export const DISCOVER_MAX_AGE_MS = 60 * 60_000;
 const DISCOVER_LIMIT = 20;
 /** Claude Code names transcripts by session id (a UUID). */
@@ -61,7 +66,7 @@ export interface DiscoverOptions {
 
 /** Seeds the store with recent sessions it doesn't know yet. Returns how many were added. */
 export async function discoverSessions(store: SessionStore, opts: DiscoverOptions = {}): Promise<number> {
-  const root = opts.root ?? join(homedir(), '.claude', 'projects');
+  const root = opts.root ?? TRANSCRIPTS_DIR;
   const readState = opts.readState ?? readTranscriptState;
   const found = await recentTranscripts(root, opts.now ?? Date.now());
   let added = 0;
@@ -73,6 +78,6 @@ export async function discoverSessions(store: SessionStore, opts: DiscoverOption
       continue; // unreadable transcript: the session shows up on its next hook
     }
   }
-  log.info('discovered sessions', { found: found.length, added });
+  if (added > 0) log.info('discovered sessions', { found: found.length, added });
   return added;
 }
