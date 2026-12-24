@@ -61,6 +61,11 @@ export interface UsageWindow {
   readonly usedPercent: number;
   /** Epoch milliseconds. */
   readonly resetsAt: number;
+  /**
+   * Epoch ms this reading was last confirmed by a session that had just heard
+   * from the API; 0 when its age is unknown (restored, or from an idle session).
+   */
+  readonly asOf: number;
 }
 
 export interface SpendWindow extends UsageWindow {

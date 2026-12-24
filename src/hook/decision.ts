@@ -10,8 +10,10 @@ const DEFAULT_DENY = 'The user denied this from the meetUp widget.';
 
 export function permissionOutput(reply: BrokerReply): HookOutput | null {
   if (reply.resolution === 'allow') {
+    // "Always allow": the rule Claude Code itself suggested, echoed back.
+    const always = reply.permissions?.length ? { updatedPermissions: reply.permissions } : {};
     return {
-      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } },
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', ...always } },
     };
   }
   if (reply.resolution === 'deny') {

@@ -60,7 +60,7 @@ describe('SessionStore', () => {
   it('markIgnored drops the pending prompt and sends the user to VS Code', () => {
     const store = new SessionStore();
     store.apply(ev({ hook_event_name: 'Stop' }));
-    store.setPending('s1', { kind: 'permission', id: 'p', toolName: 'Bash', summary: '', expiresAt: 0 });
+    store.setPending('s1', { kind: 'permission', id: 'p', toolName: 'Bash', summary: '', always: null, expiresAt: 0 });
     store.markIgnored('s1', 'permission');
     const v = store.views()[0];
     expect(v?.pending).toBeNull();

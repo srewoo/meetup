@@ -4,8 +4,9 @@ import type { SessionView } from './types';
 // DOM so they are unit-tested directly.
 
 /**
- * Header dot: lime only while someone needs you (lime is reserved for that),
- * a neutral pulse while agents work, faint when nothing is running.
+ * Header dot: blinking green while agents work, grey and still when none do
+ * (faint when nothing is running at all). Lime, also blinking, only while
+ * someone needs you: lime is reserved for that.
  */
 export type HeaderPulse = 'needs' | 'live' | 'quiet' | 'idle';
 

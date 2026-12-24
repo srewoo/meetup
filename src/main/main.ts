@@ -8,7 +8,7 @@ import { loadPrefs, savePrefs, WIDTHS, type Prefs, type Theme } from './prefs';
 import type { ContractFailure, HooksState, Snapshot } from '../shared/types';
 import { ContractWatch } from './contractWatch';
 import { CostLedger } from './costLedger';
-import { discoverSessions } from './discovery';
+import { discoverSessions, TRANSCRIPTS_DIR } from './discovery';
 import { FinishWatch, NeedsYouWatch } from './finishWatch';
 import { watchSettings } from './hooksWatch';
 import { notifyFinished, notifyHooksLost, notifyNeedsYou } from './notify';
@@ -20,11 +20,13 @@ import { connectHooks, disconnectHooks, hookStatus } from './hooksSetup';
 import { CHANNELS, registerIpc } from './ipc';
 import { addLogSink, log } from './logger';
 import { PromptBroker } from './promptBroker';
+import { PushScheduler } from './pushScheduler';
 import { boundPort, startServer } from './server';
 import { SessionStore } from './sessionStore';
 import { UsageStore } from './usageStore';
 import { USAGE_FILE } from './usageFile';
 import { ensureToken } from './token';
+import { watchTranscripts } from './transcriptWatch';
 import { createTray } from './tray';
 import { materialSupported, surfaceFor } from './material';
 import { createWidgetWindow, resetPosition, setWidth } from './window';
@@ -33,14 +35,21 @@ import { createWidgetWindow, resetPosition, setWidth } from './window';
 
 const TOGGLE_SHORTCUT = 'Control+Alt+M';
 const PRUNE_EVERY_MS = 30_000;
-/** Re-read live sessions' transcripts in case a hook event was lost or late. */
-const RECONCILE_EVERY_MS = 2 * 60_000;
+/**
+ * Safety nets behind the transcript file watcher (which reports a change
+ * within a second): a full catch-up of live sessions, and a scan for sessions
+ * meetUp has no hooks from. Only matter if the OS drops watch events.
+ */
+const RECONCILE_EVERY_MS = 5 * 60_000;
+const DISCOVER_EVERY_MS = 5 * 60_000;
 /**
  * At most ~4 widget updates per second. Busy agents emit many events per
  * second and every update rebuilds the widget; 250 ms still reads as live.
  * (Measured: 50 ms → 17% of a core with 5 busy agents.)
  */
 const PUSH_THROTTLE_MS = 250;
+/** While the widget is hidden a snapshot only drives sounds and notifications. */
+const HIDDEN_PUSH_MS = 1_000;
 
 let tray: Tray | null = null; // keep a reference so it is not garbage collected
 
@@ -83,6 +92,10 @@ async function boot(): Promise<void> {
     store.markIgnored(sessionId, kind);
   });
   store.onEvent((p) => watch.onEvent(p));
+  // History: one finished turn per main-thread Stop.
+  store.onEvent((p) => {
+    if (p.hook_event_name === 'Stop' && !p.agent_id) costs.recordTurn(store.repoOf(p.session_id));
+  });
   // Read once: the window kind can't change after creation (tray says "next launch").
   const canFrost = materialSupported();
   const nativeWindow = canFrost && prefs.translucent;
@@ -106,8 +119,8 @@ async function boot(): Promise<void> {
   let hooks: HooksState = hookStatus();
   // Declared before the server starts: the first status-line report can arrive at once.
   let push = (): void => undefined;
-  const onCost = (sessionId: string, usd: number): void => {
-    if (costs.apply(sessionId, usd)) push();
+  const onCost = (sessionId: string, usd: number, durationMs: number | undefined): void => {
+    if (costs.apply(sessionId, usd, { durationMs, repo: store.repoOf(sessionId) })) push();
   };
 
   try {
@@ -118,16 +131,22 @@ async function boot(): Promise<void> {
   }
 
   const portRange = `${PORT}–${PORT + PORT_ATTEMPTS - 1}`;
-  let pushTimer: NodeJS.Timeout | null = null;
-  push = (): void => {
-    if (pushTimer) return;
-    pushTimer = setTimeout(() => {
-      pushTimer = null;
+  const finishes = new FinishWatch();
+  const needsYou = new NeedsYouWatch();
+  // One pass per push: the views are built once and feed the notifications too.
+  const pusher = new PushScheduler(
+    () => {
       if (win.isDestroyed()) return;
-      const snap: Snapshot = { sessions: store.views(), serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme, costToday: costs.today(), surface: surfaceFor(nativeWindow, nativeTheme.prefersReducedTransparency) };
+      const sessions = store.views();
+      for (const v of finishes.check(sessions)) notifyFinished(win, store, v);
+      const hits = needsYou.check(sessions);
+      if (prefs.notifyNeedsYou && hits.length > 0 && !isWatching(win)) notifyNeedsYou(win, hits);
+      const snap: Snapshot = { sessions, serverOk: server !== null, portRange, hooks, contract, usage: usage.view(), theme: prefs.theme, costToday: costs.today(), surface: surfaceFor(nativeWindow, nativeTheme.prefersReducedTransparency) };
       win.webContents.send(CHANNELS.snapshot, snap);
-    }, PUSH_THROTTLE_MS);
-  };
+    },
+    () => (win.isDestroyed() || win.isVisible() ? PUSH_THROTTLE_MS : HIDDEN_PUSH_MS),
+  );
+  push = (): void => pusher.request();
   const refreshHooks = (next: HooksState = hookStatus()): void => {
     if (hooks === 'connected' && next !== 'connected') {
       log.warn('hooks no longer connected', { state: next });
@@ -150,16 +169,8 @@ async function boot(): Promise<void> {
   };
 
   store.onChange(push);
-  const finishes = new FinishWatch();
-  store.onChange(() => {
-    if (store.hasPinned()) for (const v of finishes.check(store.views())) notifyFinished(win, store, v);
-  });
-  const needsYou = new NeedsYouWatch();
-  store.onChange(() => {
-    const hits = needsYou.check(store.views());
-    if (prefs.notifyNeedsYou && hits.length > 0 && !isWatching(win)) notifyNeedsYou(win, hits);
-  });
   usage.onChange(push);
+  win.on('show', push); // catch up at once after being hidden
   nativeTheme.on('updated', push); // "Reduce transparency" can change while running
   win.webContents.on('did-finish-load', push);
   registerIpc(win, store, broker, {
@@ -169,6 +180,7 @@ async function boot(): Promise<void> {
       push();
     },
     setTheme,
+    history: () => costs.history(),
   });
 
   tray = createTray({
@@ -199,12 +211,18 @@ async function boot(): Promise<void> {
 
   const pruner = setInterval(() => store.prune(), PRUNE_EVERY_MS);
   const reconciler = setInterval(() => store.reconcile(), RECONCILE_EVERY_MS);
-  void discoverSessions(store).catch((err: unknown) => log.warn('session discovery failed', { error: String(err) }));
+  const discover = (): void => void discoverSessions(store).catch((err: unknown) => log.warn('session discovery failed', { error: String(err) }));
+  discover();
+  const discoverer = setInterval(discover, DISCOVER_EVERY_MS);
+  const stopTranscriptWatch = watchTranscripts(TRANSCRIPTS_DIR, (id, path) => store.touch(id, path));
 
   app.on('before-quit', () => {
     log.info('quitting');
     clearInterval(pruner);
     clearInterval(reconciler);
+    clearInterval(discoverer);
+    pusher.stop();
+    stopTranscriptWatch();
     stopSettingsWatch();
     costs.flush();
     usage.dispose();

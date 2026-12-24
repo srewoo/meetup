@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 
 const DEFAULT_DENY: &str = "The user denied this from the meetUp widget.";
 const MAX_MESSAGE: usize = 8000;
+const MAX_PERMISSIONS: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolution {
@@ -21,16 +22,21 @@ pub struct Reply {
     pub resolution: Resolution,
     pub answers: Option<Map<String, Value>>,
     pub message: Option<String>,
+    /// allow: permission updates to apply as well ("always allow").
+    pub permissions: Option<Vec<Value>>,
 }
 
-/// zod strictObject({ resolution: enum, answers?: record<string,string>, message?: string ≤ 8000 }).
+/// zod strictObject({ resolution: enum, answers?: record<string,string>, message?: string ≤ 8000,
+/// permissions?: array<object> ≤ 20 }).
 pub fn parse_reply(raw: &str) -> Option<Reply> {
     let value: Value = serde_json::from_str(raw).ok()?;
     let map = value.as_object()?;
-    if map
-        .keys()
-        .any(|k| !matches!(k.as_str(), "resolution" | "answers" | "message"))
-    {
+    if map.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "resolution" | "answers" | "message" | "permissions"
+        )
+    }) {
         return None;
     }
     let resolution = match map.get("resolution")?.as_str()? {
@@ -51,10 +57,18 @@ pub fn parse_reply(raw: &str) -> Option<Reply> {
         Some(Value::String(m)) if js::utf16_len(m) <= MAX_MESSAGE => Some(m.clone()),
         Some(_) => return None,
     };
+    let permissions = match map.get("permissions") {
+        None => None,
+        Some(Value::Array(p)) if p.len() <= MAX_PERMISSIONS && p.iter().all(Value::is_object) => {
+            Some(p.clone())
+        }
+        Some(_) => return None,
+    };
     Some(Reply {
         resolution,
         answers,
         message,
+        permissions,
     })
 }
 
@@ -64,9 +78,17 @@ fn trimmed_message(reply: &Reply) -> &str {
 
 pub fn permission_output(reply: &Reply) -> Option<Value> {
     match reply.resolution {
-        Resolution::Allow => Some(json!({
-            "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow" } }
-        })),
+        Resolution::Allow => {
+            // { behavior: 'allow', ...always }: updatedPermissions only when there are any.
+            let mut decision = Map::new();
+            decision.insert("behavior".into(), json!("allow"));
+            if let Some(p) = reply.permissions.as_ref().filter(|p| !p.is_empty()) {
+                decision.insert("updatedPermissions".into(), Value::Array(p.clone()));
+            }
+            Some(json!({
+                "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision }
+            }))
+        }
         Resolution::Deny => {
             let note = trimmed_message(reply);
             let message = if note.is_empty() {
@@ -136,6 +158,25 @@ mod tests {
             "x".repeat(8001)
         );
         assert!(parse_reply(&long).is_none());
+    }
+
+    #[test]
+    fn always_allow_echoes_the_permission_updates() {
+        let raw = r#"{"resolution":"allow","permissions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm run *"}],"behavior":"allow","destination":"localSettings"}]}"#;
+        let out = permission_output(&reply(raw)).unwrap();
+        let decision = &out["hookSpecificOutput"]["decision"];
+        assert_eq!(decision["behavior"], "allow");
+        assert_eq!(
+            decision["updatedPermissions"][0]["rules"][0]["ruleContent"],
+            "npm run *"
+        );
+        let plain =
+            permission_output(&reply(r#"{"resolution":"allow","permissions":[]}"#)).unwrap();
+        assert!(plain["hookSpecificOutput"]["decision"]
+            .get("updatedPermissions")
+            .is_none());
+        assert!(parse_reply(r#"{"resolution":"allow","permissions":[1]}"#).is_none());
+        assert!(parse_reply(r#"{"resolution":"allow","permissions":{}}"#).is_none());
     }
 
     #[test]

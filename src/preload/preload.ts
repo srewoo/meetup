@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { HistoryDay } from '../shared/history';
 import type { MeetUpApi, PromptResolution, Snapshot } from '../shared/types';
 
 // Narrow, typed bridge. Channel names are duplicated from main/ipc.ts on
@@ -22,6 +23,7 @@ const api: MeetUpApi = {
   setTheme: (theme) => ipcRenderer.send('meetup:theme', theme),
   setPinned: (sessionId, pinned) => ipcRenderer.send('meetup:pin', sessionId, pinned),
   copyAllowRule: (sessionId, rule) => ipcRenderer.send('meetup:copy-rule', sessionId, rule),
+  getHistory: () => ipcRenderer.invoke('meetup:history') as Promise<readonly HistoryDay[]>,
 };
 
 contextBridge.exposeInMainWorld('meetup', api);

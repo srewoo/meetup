@@ -129,6 +129,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
    styles: a bare "quiet" once matched the .quiet badge and stretched the dot. */
 .header .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-soft); }
 .header .dot.pulse-needs { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+/* Agents are working: green and blinking. Nobody is: grey and still. */
+.header .dot.pulse-live { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .header .dot.pulse-idle { background: var(--faint); }
 .header .dot.live { animation: pulse 1.6s ease-in-out infinite; }
 .header .name { font-weight: 650; font-size: var(--fs-1); letter-spacing: -0.01em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -204,6 +206,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.option { display: block; width: 100%; text-align: left; margin-top: 4px; font-weight: 500; padding: 6px 8px; }
 .btn.option.selected { background: var(--lime-dim); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.btn.small { padding: 3px 8px; font-size: var(--fs-3); flex: none; }
 .btn.option small { display: block; color: var(--muted); font-size: var(--fs-3); margin-top: 1px; }
 .field {
   width: 100%; margin-top: 6px; padding: 6px 8px; border-radius: 6px;
@@ -214,6 +217,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 .field:focus { border-color: var(--focus); background: var(--wash-2); }
 .qblock + .qblock { margin-top: 10px; }
 .prompt.reply .said { color: var(--text-soft); font-size: var(--fs-2); line-height: 1.4; font-style: italic; max-height: 46px; overflow: hidden; }
+.prompt .always { display: flex; align-items: center; gap: 7px; margin-top: 6px; min-width: 0; }
+.prompt .always code { min-width: 0; font-family: var(--mono); font-size: var(--fs-3); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .handoff { margin-left: auto; color: var(--muted); font-size: var(--fs-3); white-space: nowrap; }
 .handoff:hover { color: var(--text); }
 
@@ -291,6 +296,10 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bor
 }
 .usage .u { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
 .usage .u b { color: var(--text-soft); font-weight: 650; }
+/* No numbers yet: one quiet line saying what will appear here. */
+.usage.waiting { color: var(--faint); white-space: normal; line-height: 1.4; }
+/* A reading nobody has confirmed lately: still shown, visibly less certain. */
+.usage .u.stale { opacity: 0.6; }
 
 /* ── Ring gauge (usage footer + context meter) ─────────── */
 .ring { width: 14px; height: 14px; flex: none; }
@@ -342,3 +351,24 @@ body[data-surface='glass'], body[data-surface='native-solid'] { padding: 0; }
 [data-surface='glass'] .header, [data-surface='glass'] .usage { background: var(--bg-glass); }
 [data-surface='glass'] .scroll { background: var(--bg); }
 [data-surface='glass'] .usage { border-top-color: var(--wash-2); }
+
+/* Filter box above a long list. */
+.filter-row { padding: 0 6px 6px; }
+.filter-row .field { width: 100%; margin: 0; }
+
+/* History: per-day spend and finished turns by repository. Numbers right-aligned, tabular. */
+.history .hday { margin-bottom: 12px; }
+.hday-head { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+.hday-head .spacer { flex: 1; }
+.hday-name { font-weight: 650; color: var(--text); }
+.hday-head b { color: var(--text-soft); font-weight: 650; }
+.hday-turns { color: var(--muted); font-size: var(--fs-3); min-width: 52px; text-align: right; }
+.hday ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.hday li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-3); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hrepo { flex: 0 1 38%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-soft); }
+.hbar { flex: 1; height: 4px; border-radius: 2px; background: var(--wash-1); overflow: hidden; }
+.hbar > i { display: block; height: 100%; border-radius: 2px; background: var(--text-soft); opacity: 0.55; }
+.hnum { flex: none; min-width: 44px; text-align: right; font-family: var(--mono); }
+.hnum.turns { min-width: 24px; }
+.history .hint { color: var(--faint); font-size: var(--fs-3); line-height: 1.4; }
+.status.wrap { white-space: normal; }

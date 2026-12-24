@@ -12,7 +12,10 @@ import { log } from './logger';
 
 export const USAGE_FILE = join(CONFIG_DIR, 'usage.json');
 
-const windowSchema = z.object({ usedPercent: z.number().min(0).max(1000), resetsAt: z.number().int().positive() }).strict();
+/** asOf is absent in files written before 0.4: those readings have an unknown age. */
+const windowSchema = z
+  .object({ usedPercent: z.number().min(0).max(1000), resetsAt: z.number().int().positive(), asOf: z.number().int().min(0).default(0) })
+  .strict();
 const spendSchema = windowSchema
   .extend({
     usedUsd: z.number().min(0).max(1e9).nullable(),

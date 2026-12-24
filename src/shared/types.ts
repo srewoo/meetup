@@ -1,4 +1,5 @@
 import type { ContextView } from './contextWindow';
+import type { HistoryDay } from './history';
 import type { SessionStats } from './sessionStats';
 import type { Theme } from './theme';
 import type { UsageView } from './usage';
@@ -45,6 +46,8 @@ export type PendingPrompt =
       readonly id: string;
       readonly toolName: string;
       readonly summary: string;
+      /** The allow rule Claude Code suggests for "always allow"; null when it offers none. */
+      readonly always: { readonly rule: string; readonly saved: boolean } | null;
       readonly expiresAt: number;
     }
   | {
@@ -172,7 +175,8 @@ export type Surface = 'classic' | 'glass' | 'native-solid';
 
 /** What the user decided for a pending prompt (sent renderer → main). */
 export type PromptResolution =
-  | { readonly kind: 'allow' }
+  /** always: also add the suggested allow rule, so this kind of call stops asking. */
+  | { readonly kind: 'allow'; readonly always?: boolean }
   /** message: optional instruction for Claude ("use pnpm instead"). */
   | { readonly kind: 'deny'; readonly message?: string }
   /** answers: question text → chosen label(s) or the user's own typed answer. */
@@ -203,6 +207,8 @@ export interface MeetUpApi {
   setPinned(sessionId: string, pinned: boolean): void;
   /** Copy one of the session's suggested allow rules to the clipboard. */
   copyAllowRule(sessionId: string, rule: string): void;
+  /** Per-day spend and finished turns, newest first (History screen). */
+  getHistory(): Promise<readonly HistoryDay[]>;
   /** Quit meetUp completely (held prompts are handed back to VS Code first). */
   quitApp(): void;
 }

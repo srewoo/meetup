@@ -11,6 +11,8 @@ export const icons = {
   archive: () => svg('svg', base, [path('M2.5 3.5h11v3h-11z'), path('M3.5 6.5V12a1 1 0 001 1h7a1 1 0 001-1V6.5'), path('M6.5 9h3')]),
   more: () => svg('svg', base, [svg('circle', { cx: 3.5, cy: 8, r: 0.9, fill: 'currentColor' }), svg('circle', { cx: 8, cy: 8, r: 0.9, fill: 'currentColor' }), svg('circle', { cx: 12.5, cy: 8, r: 0.9, fill: 'currentColor' })]),
   power: () => svg('svg', base, [path('M8 2.5v5'), path('M4.8 4.6a4.6 4.6 0 106.4 0')]),
+  /** Clock: History. */
+  history: () => svg('svg', base, [svg('circle', { cx: 8, cy: 8, r: 5.8 }), path('M8 4.8V8l2.2 1.6')]),
   chevronUp: () => svg('svg', base, [path('M4 10l4-4 4 4')]),
   chevronDown: () => svg('svg', base, [path('M4 6l4 4 4-4')]),
   back: () => svg('svg', base, [path('M10 3.5L5.5 8l4.5 4.5')]),

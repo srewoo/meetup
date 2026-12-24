@@ -68,3 +68,55 @@ describe('CostLedger file writes', () => {
     expect(() => readFileSync(file)).toThrow();
   });
 });
+
+describe('CostLedger: sessions older than today, and history', () => {
+  const noon = new Date(2026, 11, 2, 12).getTime();
+  const HOUR = 3_600_000;
+
+  it('takes a baseline for a session that started before today instead of counting its whole total', () => {
+    const ledger = new CostLedger(null, () => noon);
+    expect(ledger.apply('old', 40, { durationMs: 30 * HOUR })).toBe(false); // began yesterday: $40 is not today's
+    expect(ledger.today()).toBeNull();
+    ledger.apply('old', 41.5, { durationMs: 30 * HOUR });
+    ledger.apply('new', 2, { durationMs: 2 * HOUR }); // began today: all of it counts
+    ledger.apply('unknown', 1); // no duration reported: counted, as before
+    expect(ledger.today()).toBeCloseTo(4.5);
+  });
+
+  it('keeps spend and finished turns per day and repository, most expensive first', () => {
+    let now = noon;
+    const ledger = new CostLedger(null, () => now);
+    ledger.apply('a', 3, { repo: 'Api' });
+    ledger.apply('b', 5, { repo: 'Web' });
+    ledger.recordTurn('Api');
+    ledger.recordTurn('Api');
+    ledger.recordTurn(null);
+    now += 24 * HOUR;
+    ledger.apply('a', 4, { repo: 'Api' });
+    const [today, yesterday] = ledger.history();
+    expect(today).toMatchObject({ day: dayOf(now), turns: 0, repos: [{ repo: 'Api', turns: 0 }] });
+    expect(today?.usd).toBeCloseTo(1);
+    expect(yesterday).toMatchObject({ day: dayOf(noon), turns: 3 });
+    expect(yesterday?.repos.map((r) => [r.repo, r.usd, r.turns])).toEqual([['Web', 5, 0], ['Api', 3, 2], ['Other', 0, 1]]);
+  });
+
+  it('survives a restart, reads a file written before history existed, and keeps 30 days', () => {
+    const file = tmpFile();
+    let now = noon;
+    const first = new CostLedger(file, () => now);
+    for (let day = 0; day < 35; day++) {
+      first.apply('a', day + 1, { repo: 'Api' });
+      now += 24 * HOUR;
+    }
+    first.flush();
+    const again = new CostLedger(file, () => now);
+    expect(again.history()).toHaveLength(30);
+    expect(again.history()[0]?.day).toBe(dayOf(now - 24 * HOUR));
+
+    const legacy = tmpFile();
+    writeFileSync(legacy, JSON.stringify({ day: dayOf(noon), totalUsd: 7, sessions: { a: 7 } }));
+    const old = new CostLedger(legacy, () => noon);
+    expect(old.today()).toBe(7);
+    expect(old.history()).toEqual([]);
+  });
+});
